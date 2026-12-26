@@ -29,6 +29,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Autumn-27/artex/telemetry"
 )
 
 // protocolVersion es la versión de MCP que anunciamos si el cliente no pide otra.
@@ -191,7 +193,9 @@ func (s *Server) callTool(ctx context.Context, params json.RawMessage) (any, *rp
 	if !ok {
 		return nil, &rpcError{Code: codeInvalidParams, Message: "herramienta desconocida: " + p.Name}
 	}
+	ctx, endSpan := telemetry.StartToolSpan(ctx, p.Name)
 	text, err := t.Handler(ctx, p.Arguments)
+	endSpan(err)
 	if err != nil {
 		// Error de herramienta => resultado isError, no error de protocolo.
 		return toolText("error: "+err.Error(), true), nil

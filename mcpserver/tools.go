@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/Autumn-27/artex/db"
+	"github.com/Autumn-27/artex/telemetry"
 )
 
 // jsonOut serializa v a JSON indentado para devolverlo como texto de la tool.
@@ -206,6 +207,7 @@ func reportFindingTool(d *db.DB) Tool {
 			if err != nil {
 				return "", err
 			}
+			telemetry.RecordFinding(ctx, in.Severity)
 			return jsonOut(map[string]any{"finding_id": id, "status": "created"})
 		},
 	}

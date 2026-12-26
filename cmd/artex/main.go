@@ -21,6 +21,7 @@ import (
 	"github.com/Autumn-27/artex/mcpserver"
 	"github.com/Autumn-27/artex/selfupdate"
 	"github.com/Autumn-27/artex/server"
+	"github.com/Autumn-27/artex/telemetry"
 )
 
 // version is the build version, injected at release time via
@@ -194,6 +195,13 @@ func runServeMCP(args []string) int {
 
 	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	// Telemetría OpenTelemetry (no-op salvo que ARTEX_OTEL esté activo).
+	otelShutdown, oerr := telemetry.Init(sigCtx, "artex", version)
+	if oerr != nil {
+		log.Printf("[otel] inicialización fallida: %v", oerr)
+	}
+	defer func() { _ = otelShutdown(context.Background()) }()
 
 	err := mcpserver.Run(sigCtx, mcpserver.Options{
 		Stdio:     *stdio,
