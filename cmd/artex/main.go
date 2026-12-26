@@ -177,6 +177,8 @@ func runServeMCP(args []string) int {
 		httpPath = fs.String("http-path", "/mcp", "ruta del endpoint HTTP")
 		token    = fs.String("token", "", "Bearer exigido en el transporte HTTP (vacío = sin auth)")
 		pg       = fs.String("pg", "", "DSN de PostgreSQL; si se indica, se exporta como ARTEX_PG_DSN")
+		dataDir  = fs.String("data", filepath.Join(config.BaseDir(), "data"), "directorio de datos (para leer el tráfico capturado)")
+		proxyA   = fs.String("proxy", "127.0.0.1:8788", "dirección del proxy de grabación (no se arranca en modo MCP; solo para abrir su almacén)")
 	)
 	_ = fs.Parse(args)
 
@@ -194,11 +196,13 @@ func runServeMCP(args []string) int {
 	defer stop()
 
 	err := mcpserver.Run(sigCtx, mcpserver.Options{
-		Stdio:    *stdio,
-		HTTPAddr: *httpAddr,
-		HTTPPath: *httpPath,
-		Bearer:   *token,
-		Version:  version,
+		Stdio:     *stdio,
+		HTTPAddr:  *httpAddr,
+		HTTPPath:  *httpPath,
+		Bearer:    *token,
+		DataDir:   *dataDir,
+		ProxyAddr: *proxyA,
+		Version:   version,
 	})
 	if err != nil && err != context.Canceled {
 		log.Printf("[mcp] %v", err)
