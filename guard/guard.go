@@ -9,7 +9,10 @@ package guard
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"sync"
 	"time"
@@ -18,13 +21,19 @@ import (
 	"github.com/Autumn-27/norma/hook"
 )
 
-// AuditEntry records one gated tool call.
+// AuditEntry records one gated tool call. Las entradas forman una cadena de
+// hashes a prueba de manipulación: Hash cubre los campos de la entrada MÁS el
+// Hash de la entrada anterior (PrevHash), de modo que alterar, borrar, insertar
+// o reordenar cualquier fila retenida rompe la cadena (ver VerifyAudit).
 type AuditEntry struct {
-	TS      int64  `json:"ts"`
-	Tool    string `json:"tool"`
-	Action  string `json:"action"` // allow|block
-	Reason  string `json:"reason,omitempty"`
-	Command string `json:"command,omitempty"`
+	Seq      int64  `json:"seq"`
+	TS       int64  `json:"ts"`
+	Tool     string `json:"tool"`
+	Action   string `json:"action"` // allow|block
+	Reason   string `json:"reason,omitempty"`
+	Command  string `json:"command,omitempty"`
+	PrevHash string `json:"prev_hash,omitempty"`
+	Hash     string `json:"hash"`
 }
 
 // Guard enforces the side-effect policy via agent-core hooks.
@@ -34,6 +43,8 @@ type Guard struct {
 	attrib      map[string]int // failure attribution counts (Observer / G5)
 	reg         *hook.Registry
 	interceptor *intercept.Interceptor // optional; nil disables user-configured rules
+	seq         int64                  // contador monótono de entradas de auditoría
+	lastHash    string                 // hash de la última entrada (cabeza de la cadena)
 }
 
 // New creates a Guard without user-configured intercept rules (used for pentest
@@ -181,10 +192,59 @@ func (g *Guard) block(tool, reason, cmd string) hook.Result {
 func (g *Guard) record(tool, action, reason, cmd string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.audit = append(g.audit, AuditEntry{TS: time.Now().Unix(), Tool: tool, Action: action, Reason: reason, Command: cmd})
+	g.seq++
+	e := AuditEntry{Seq: g.seq, TS: time.Now().Unix(), Tool: tool, Action: action, Reason: reason, Command: cmd, PrevHash: g.lastHash}
+	e.Hash = hashAuditEntry(e)
+	g.lastHash = e.Hash
+	g.audit = append(g.audit, e)
 	if len(g.audit) > 2000 {
 		g.audit = g.audit[len(g.audit)-2000:]
 	}
+}
+
+// hashAuditEntry calcula el SHA-256 (hex) de una entrada sobre sus campos y el
+// PrevHash, con un orden de serialización determinista. El campo Hash no entra en
+// el cálculo (es el resultado).
+func hashAuditEntry(e AuditEntry) string {
+	payload := struct {
+		Seq      int64  `json:"seq"`
+		TS       int64  `json:"ts"`
+		Tool     string `json:"tool"`
+		Action   string `json:"action"`
+		Reason   string `json:"reason"`
+		Command  string `json:"command"`
+		PrevHash string `json:"prev_hash"`
+	}{e.Seq, e.TS, e.Tool, e.Action, e.Reason, e.Command, e.PrevHash}
+	b, _ := json.Marshal(payload)
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// VerifyAudit recomputa la cadena sobre las entradas retenidas y reporta la
+// primera rotura (manipulación de una fila, borrado, inserción o reordenación).
+// Devuelve nil si la ventana retenida está intacta. La primera entrada retenida
+// solo se verifica por su propio hash: su PrevHash puede referirse a una entrada
+// ya descartada por el recorte del buffer.
+func (g *Guard) VerifyAudit() error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for i, e := range g.audit {
+		if hashAuditEntry(e) != e.Hash {
+			return fmt.Errorf("auditoría alterada: el hash no coincide en seq %d", e.Seq)
+		}
+		if i > 0 && e.PrevHash != g.audit[i-1].Hash {
+			return fmt.Errorf("auditoría alterada: cadena rota entre seq %d y seq %d", g.audit[i-1].Seq, e.Seq)
+		}
+	}
+	return nil
+}
+
+// AuditChainHead devuelve el número de secuencia y el hash de la última entrada
+// (la cabeza de la cadena), para anclar o exportar la verificación.
+func (g *Guard) AuditChainHead() (seq int64, hash string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.seq, g.lastHash
 }
 
 // Audit returns a snapshot of recent gated calls (most recent last).
