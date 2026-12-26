@@ -1,184 +1,184 @@
 # ARTEX
 
-AI autonomous penetration testing system (Go backend + Next.js frontend)
+Sistema autónomo de pruebas de penetración con IA (backend en Go + frontend Next.js)
 
-🌐 **Live Demo**: https://artex-demo.vercel.app/
+🌐 **Demostración en directo**: https://artex-demo.vercel.app/
 
 ---
 
-## Screenshot Overview
+## Resumen de capturas
 
-> Full interaction see the [online demo](https://artex-demo.vercel.app/).
+> Para ver la interacción completa, visita la [demostración en línea](https://artex-demo.vercel.app/).
 
-| Dashboard (overview / token usage / activity stream) | Task List |
+| Panel de control (resumen / uso de tokens / flujo de actividad) | Lista de tareas |
 | :---: | :---: |
-| ![Dashboard](screenshots/dashboard.png) | ![Tasks](screenshots/tasks.png) |
+| ![Panel de control](screenshots/dashboard.png) | ![Tareas](screenshots/tasks.png) |
 
-| Task Execution (session / tool calls) | Exploration Graph |
+| Ejecución de tareas (sesión / llamadas a herramientas) | Grafo de exploración |
 | :---: | :---: |
-| ![Execution](screenshots/sessions.png) | ![Graph](screenshots/graph.png) |
+| ![Ejecución](screenshots/sessions.png) | ![Grafo](screenshots/graph.png) |
 
-| Findings | Assets |
+| Hallazgos | Activos |
 | :---: | :---: |
-| ![Findings](screenshots/findings.png) | ![Assets](screenshots/assets.png) |
+| ![Hallazgos](screenshots/findings.png) | ![Activos](screenshots/assets.png) |
 
-| Asset Coverage Map (force‑directed layout, tested highlights, node collapse/expand) |
+| Mapa de cobertura de activos (disposición dirigida por fuerzas, destacados de pruebas, contraer/expandir nodos) |
 | :---: |
-| ![Asset Coverage](screenshots/assets_test.png) |
+| ![Cobertura de activos](screenshots/assets_test.png) |
 
-| Traffic Recording | Human‑in‑the‑loop Conversation |
+| Registro de tráfico | Conversación con supervisión humana |
 | :---: | :---: |
-| ![Traffic](screenshots/traffic.png) | ![Chat](screenshots/chat.png) |
+| ![Tráfico](screenshots/traffic.png) | ![Chat](screenshots/chat.png) |
 
-| Agent Management | LLM Configuration |
+| Gestión de agentes | Configuración de LLM |
 | :---: | :---: |
-| ![Agent](screenshots/agents.png) | ![LLM](screenshots/llm.png) |
+| ![Agente](screenshots/agents.png) | ![LLM](screenshots/llm.png) |
 
-| Intercept Approval | Backend Logs |
+| Aprobación de intercepción | Registros del backend |
 | :---: | :---: |
-| ![Intercept](screenshots/intercept.png) | ![Logs](screenshots/logs.png) |
+| ![Intercepción](screenshots/intercept.png) | ![Registros](screenshots/logs.png) |
 
 ---
 
-## Approval Record Details
+## Detalles del registro de aprobaciones
 
-Global "Approval Records" and task‑level "Intercept Approvals" as well as approval cards in conversations can be expanded to view details. The structure follows the component used in [AegisHook's approval detail component](https://github.com/RuoJi6/AegisHook/blob/main/web/src/components/CallDetail.vue), using ARTEX's component and theme.
-
----
-
-## Asset Synchronization (ScopeSentry)
-
-Supports direct synchronization of asset data from [ScopeSentry](https://github.com/Autumn-27/ScopeSentry), eliminating duplicate collection:
-- On the **Asset Sync** page, enter the ScopeSentry address and API Key to connect the data source.
-- Choose synchronization targets and asset types (domains / subdomains / IPs / ports / sites / endpoints…) by **Project** or **Task**.
-- Import with one click and merge according to company asset scope, making the assets directly usable in ARTEX's asset graph for agents.
+Los «Approval Records» globales y las «Intercept Approvals» a nivel de tarea, así como las tarjetas de aprobación en las conversaciones, pueden expandirse para ver los detalles. La estructura sigue el componente usado en el [componente de detalle de aprobaciones de AegisHook](https://github.com/RuoJi6/AegisHook/blob/main/web/src/components/CallDetail.vue), utilizando el componente y el tema de ARTEX.
 
 ---
 
-## Installation
+## Sincronización de activos (ScopeSentry)
 
-> Requires **PostgreSQL** database; configure **LLM** (set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, also configurable via UI).
+Permite la sincronización directa de datos de activos desde [ScopeSentry](https://github.com/Autumn-27/ScopeSentry), lo que evita recopilaciones duplicadas:
+- En la página **Asset Sync**, introduce la dirección de ScopeSentry y la clave API para conectar el origen de datos.
+- Elige los destinos de sincronización y los tipos de activos (dominios / subdominios / IP / puertos / sitios / puntos finales…) por **Project** o **Task**.
+- Importa con un clic y fusiona según el ámbito de activos de la empresa, haciendo que los activos puedan utilizarse directamente en el grafo de activos de ARTEX para los agentes.
 
-### Method 1: One‑Click Install Script (recommended)
+---
+
+## Instalación
+
+> Requiere una base de datos **PostgreSQL**; configura el **LLM** (define `ANTHROPIC_API_KEY` o `OPENAI_API_KEY`, también configurable desde la interfaz).
+
+### Método 1: Script de instalación con un clic (recomendado)
 
 ```bash
 git clone https://github.com/Autumn-27/ARTEX.git
 cd ARTEX
 ./install.sh
 ```
-The script will:
-- Detect / automatically install Docker → let you choose **① Full Docker** or **② Local Build**:
-  - **① Full Docker**: Provide a Postgres password (Enter to generate random) → automatically write `.env` → `docker compose up -d`.
-  - **② Local Build**: Choose a database (existing or Docker‑started) → generate `config.json` → compile the Go binary → start.
-After installation, open **http://localhost:8787** (first visit go to `/setup` to set admin password).
+El script hará lo siguiente:
+- Detectará o instalará automáticamente Docker → permitirá elegir **① Full Docker** o **② Local Build**:
+  - **① Full Docker**: Solicitará una contraseña de Postgres (pulsa Intro para generar una aleatoria) → escribirá automáticamente `.env` → `docker compose up -d`.
+  - **② Local Build**: Permitirá elegir una base de datos (existente o iniciada con Docker) → generará `config.json` → compilará el binario de Go → iniciará el proceso.
+Tras la instalación, abre **http://localhost:8787** (en la primera visita, ve a `/setup` para establecer la contraseña de administrador).
 
-### Method 2: Docker Compose (manual)
+### Método 2: Docker Compose (manual)
 
 ```bash
 git clone https://github.com/Autumn-27/ARTEX.git
 cd ARTEX
-cp .env.example .env          # fill POSTGRES_PASSWORD, optional ANTHROPIC_API_KEY
-docker compose up -d          # pulls autumn27/artex image + postgres
+cp .env.example .env          # rellena POSTGRES_PASSWORD, ANTHROPIC_API_KEY opcional
+docker compose up -d          # descarga la imagen de autumn27/artex + postgres
 # → http://localhost:8787
 ```
-The image includes common tools (ripgrep, curl, vim, npm, nmap…). `./skills` and `./data` are mounted for persistence.
+La imagen incluye herramientas comunes (ripgrep, curl, vim, npm, nmap…). `./skills` y `./data` se montan para conservar los datos.
 
-### Remote MCP Configuration
+### Configuración remota de MCP
 
-You can select `http` (Streamable HTTP) or `sse` (legacy SSE) in system settings. SSE services typically use `GET /sse` to establish an event stream, then receive JSON‑RPC requests via `/message?sessionId=...`. Configure the URL as `/sse` and set the `Authorization=Bearer <token>` header.
+Puedes seleccionar `http` (Streamable HTTP) o `sse` (SSE heredado) en los ajustes del sistema. Los servicios SSE suelen usar `GET /sse` para establecer un flujo de eventos y luego reciben solicitudes JSON-RPC mediante `/message?sessionId=...`. Configura la URL como `/sse` y establece la cabecera `Authorization=Bearer <token>`.
 
-### Method 3: Download Pre‑compiled Binaries (Releases)
+### Método 3: Descargar binarios precompilados (Releases)
 
-Download the appropriate zip from the [Releases](https://github.com/Autumn-27/ARTEX/releases) page, unzip to obtain `artex` + `start.sh` (Windows: `start.bat`) + `skills/` + `config.example.json`:
+Descarga el zip correspondiente desde la página de [Releases](https://github.com/Autumn-27/ARTEX/releases), descomprime para obtener `artex` + `start.sh` (Windows: `start.bat`) + `skills/` + `config.example.json`:
 ```bash
-cp config.example.json config.json   # fill database connection
+cp config.example.json config.json   # rellena la conexión a la base de datos
 ./start.sh                           # → http://localhost:8787
 ```
-> Use `start.sh` / `start.bat` to launch; do not run `./artex` directly. It is a daemon script: when the program exits, the exit code decides whether to restart. The "one‑click update" button on the page relies on this script.
-> Background daemon example: `nohup ./start.sh >artex.log 2>&1 &`.
+> Usa `start.sh` / `start.bat` para iniciar; no ejecutes `./artex` directamente. Se trata de un script de demonio: cuando el programa se detiene, el código de salida determina si debe reiniciarse. El botón «actualización con un clic» de la página depende de este script.
+> Ejemplo de demonio en segundo plano: `nohup ./start.sh >artex.log 2>&1 &`.
 
-### Method 4: Build from Source (single binary)
+### Método 4: Compilar desde el código fuente (binario único)
 
 ```bash
-# Frontend static export
+# Exportación estática del frontend
 cd web && npm ci && npm run build:static && cd ..
-# Copy into embedded directory
+# Copiar en el directorio embebido
 cp -r web/out server/webui/dist
-# Compile (use -tags embedui to embed frontend)
+# Compilar (usar -tags embedui para incrustar el frontend)
 CGO_ENABLED=0 go build -tags embedui -o artex ./cmd/artex
 ./start.sh
 ```
 
-### Method 5: Cross‑Platform Release Package
+### Método 5: Paquete de lanzamiento multiplataforma
 
-`build.sh` builds and embeds the frontend, then strips debugging info and compresses the release zip. Release mode generates Linux amd64/arm64, macOS amd64/arm64, and Windows amd64 zip packages:
+`build.sh` compila e incrusta el frontend, elimina la información de depuración y comprime el zip de distribución. El modo de lanzamiento genera paquetes zip para Linux amd64/arm64, macOS amd64/arm64 y Windows amd64:
 ```bash
 ./build.sh --release
-# Output: dist/artex-0.3.3-*.zip
+# Salida: dist/artex-0.3.3-*.zip
 ```
-UPX self‑extracting binaries may be incompatible with some Linux kernels, virtualization environments, or security policies, so it is disabled by default. You can enable it with `ARTEX_TARGETS` and `--upx` when you have confirmed compatibility.
+Los binarios autoextraíbles de UPX pueden ser incompatibles con algunos núcleos de Linux, entornos de virtualización o políticas de seguridad, por lo que están desactivados de forma predeterminada. Puedes activarlos con `ARTEX_TARGETS` y `--upx` cuando hayas confirmado la compatibilidad.
 
 ---
 
-## Update & Upgrade
+## Actualización y mejora
 
-> Upgrading replaces the program without touching data: PostgreSQL volume `pgdata`, `./data` (jwt.key / SQLite etc.), and `./skills` are preserved. **Database migrations are automatic** – each start runs `schema.sql` idempotently (adds columns, creates indexes if not existing).
+> La actualización reemplaza el programa sin tocar los datos: el volumen de PostgreSQL `pgdata`, `./data` (`jwt.key` / SQLite, etc.) y `./skills` se conservan. **Las migraciones de base de datos son automáticas**: cada inicio ejecuta `schema.sql` de forma idempotente (añade columnas y crea índices si no existen).
 
-### Method 1: One‑Click Update via UI (recommended)
+### Método 1: Actualización con un clic desde la interfaz (recomendado)
 
-In the **System Settings** page (sidebar → `/system/settings`), the **Version & Update** card lets you check for and install new versions without logging into the server.
-- Click **Update** → download the current platform's release → compare `SHA256SUMS` → smoke‑test the new binary → stage as `artex.new` → the program exits, and `start.sh` / `start.bat` automatically restarts with the new version.
-- **Failure handling**: If verification or smoke test fails, the staged file is discarded and the current version continues. If the new version fails to start three consecutive times, it rolls back to `artex.old` (the failed binary remains as `artex.failed` for debugging).
-- **Rollback**: The previous version is kept as `artex.old`; you can revert via the UI. Database schema does not revert.
-- **Note**: Updates interrupt running tasks – perform during idle periods.
-- **Docker**: Updating the container only replaces the binary, not the embedded tools; after `docker compose up -d` the container will revert to the original image versions. Use `docker compose pull artex && docker compose up -d artex` to update the image as well.
-- **Proxy**: If GitHub requires a proxy, configure a **global proxy** on the same page; updates will go through it.
+En la página **System Settings** (barra lateral → `/system/settings`), la tarjeta **Version & Update** permite buscar e instalar nuevas versiones sin iniciar sesión en el servidor.
+- Haz clic en **Update** → descarga la versión correspondiente a la plataforma actual → compara `SHA256SUMS` → realiza una prueba básica del nuevo binario → lo prepara como `artex.new` → el programa termina y `start.sh` / `start.bat` reinician automáticamente con la nueva versión.
+- **Gestión de errores**: Si la verificación o la prueba básica falla, el archivo preparado se descarta y se continúa con la versión actual. Si la nueva versión falla al iniciar tres veces consecutivas, se restaura `artex.old` (el binario defectuoso permanece como `artex.failed` para depuración).
+- **Revertir**: La versión anterior se conserva como `artex.old`; puedes revertir desde la interfaz. El esquema de la base de datos no se revierte.
+- **Nota**: Las actualizaciones interrumpen las tareas en ejecución; realízalas durante periodos de inactividad.
+- **Docker**: Actualizar el contenedor solo reemplaza el binario, no las herramientas incrustadas; después de `docker compose up -d`, el contenedor volverá a las versiones originales de la imagen. Usa `docker compose pull artex && docker compose up -d artex` para actualizar también la imagen.
+- **Proxy**: Si GitHub requiere un proxy, configura un **proxy global** en la misma página; las actualizaciones se realizarán a través de él.
 
-### Method 2: One‑Click Update Script
+### Método 2: Script de actualización con un clic
 
 ```bash
 cd ARTEX
 ./update.sh
 ```
-The script optionally runs `git pull` then lets you choose **① Docker Update** or **② Local Build Update** (mirroring `install.sh`):
-- **① Docker**: Specify target image tag (Enter to use `.env`'s `ARTEX_TAG`, default `latest`) → `docker compose pull` → `docker compose up -d` (docker image swap triggers migration).
-- **② Local**: Rebuild frontend static assets → re‑compile `./artex` (changes take effect after restart).
+El script ejecuta opcionalmente `git pull` y permite elegir **① Docker Update** o **② Local Build Update** (siguiendo el patrón de `install.sh`):
+- **① Docker**: Especifica la etiqueta de imagen de destino (Intro utiliza el `ARTEX_TAG` de `.env`, cuyo valor predeterminado es `latest`) → `docker compose pull` → `docker compose up -d` (el cambio de imagen Docker activa la migración).
+- **② Local**: Reconstruye los activos estáticos del frontend → vuelve a compilar `./artex` (los cambios tendrán efecto después del reinicio).
 
-### Method 3: Manual Docker Compose Update
+### Método 3: Actualización manual de Docker Compose
 
 ```bash
 cd ARTEX
-git pull                       # update compose / scripts (optional)
-# Specify version: set ARTEX_TAG=v0.2.0 in .env, otherwise defaults to latest
+git pull                       # actualiza compose / scripts (opcional)
+# Especifica la versión: define ARTEX_TAG=v0.2.0 en .env; si no, usa latest
 docker compose pull artex
-docker compose up -d artex     # swap image & restart → automatic schema migration
-docker image prune -f          # optional cleanup of old images
+docker compose up -d artex     # cambia la imagen y reinicia → migración automática del esquema
+docker image prune -f          # limpieza opcional de imágenes antiguas
 ```
 
-### Method 4: Pre‑compiled Binary (Releases)
+### Método 4: Binario precompilado (Releases)
 
-Download the new zip from [Releases], stop the old process, replace `artex` and `skills/` (keep your `config.json` and `data/`), then restart:
+Descarga el nuevo zip desde [Releases], detén el proceso antiguo, reemplaza `artex` y `skills/` (conserva `config.json` y `data/`) y reinicia:
 ```bash
 cp -r <extracted>/skills ./ && cp <extracted>/artex ./
 ./start.sh
 ```
 
-### Method 5: Build from Source
+### Método 5: Compilar desde el código fuente
 
 ```bash
 git pull
 cd web && npm ci && npm run build:static && cd ..
 cp -r web/out server/webui/dist
 CGO_ENABLED=0 go build -tags embedui -o artex ./cmd/artex
-# Restart
+# Reiniciar
 ./start.sh
 ```
 
 ---
 
-## Configuration
+## Configuración
 
-**Database** (`config.json` or via `ARTEX_PG_DSN` env):
+**Base de datos** (`config.json` o mediante la variable de entorno `ARTEX_PG_DSN`):
 ```json
 {
   "database": {
@@ -191,15 +191,15 @@ CGO_ENABLED=0 go build -tags embedui -o artex ./cmd/artex
   }
 }
 ```
-**LLM**: `export ANTHROPIC_API_KEY=sk-...` (or `OPENAI_API_KEY`), also configurable in the UI's **LLM Configuration** page.
-Optional: `ARTEX_LLM_PROVIDER`, `ARTEX_LLM_MODEL`, `ARTEX_LLM_BASE_URL`, `ARTEX_LLM_PROXY`.
-**Concurrency**: Number of workers per task is configurable in **System Settings** (default 3).
-**Common Parameters**: `./start.sh -addr :8787 -proxy :8788` (pass directly to `artex`).
+**LLM**: `export ANTHROPIC_API_KEY=sk-...` (o `OPENAI_API_KEY`), también configurable en la página **LLM Configuration** de la interfaz.
+Opcional: `ARTEX_LLM_PROVIDER`, `ARTEX_LLM_MODEL`, `ARTEX_LLM_BASE_URL`, `ARTEX_LLM_PROXY`.
+**Concurrencia**: El número de trabajadores por tarea puede configurarse en **System Settings** (valor predeterminado: 3).
+**Parámetros comunes**: `./start.sh -addr :8787 -proxy :8788` (se pasa directamente a `artex`).
 
-### Reverse Proxy Deployment (HTTPS / expose only 443)
+### Despliegue con proxy inverso (HTTPS / exposición exclusiva del puerto 443)
 
-Both frontend and API/SSE share the same backend port (default `:8787`). Real‑time activity stream uses the same origin, so **no need to set `NEXT_PUBLIC_SSE_BASE`**. Expose only 443 externally and keep 8787 internal.
-SSE requires disabling buffering; otherwise browsers may connect but receive no events. Nginx example:
+El frontend y la API/SSE comparten el mismo puerto del backend (por defecto `:8787`). El flujo de actividad en tiempo real usa el mismo origen, por lo que **no es necesario configurar `NEXT_PUBLIC_SSE_BASE`**. Expón solo el puerto 443 hacia el exterior y mantén el 8787 como interno.
+SSE requiere desactivar el almacenamiento en búfer; de lo contrario, los navegadores pueden conectarse pero no recibir eventos. Ejemplo con Nginx:
 ```nginx
 server {
     listen 443 ssl;
@@ -210,7 +210,7 @@ server {
         proxy_pass http://127.0.0.1:8787;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Proto $scheme;
-        # SSE critical settings:
+        # Configuración crítica de SSE:
         proxy_buffering off;
         proxy_cache off;
         proxy_read_timeout 3600s;
@@ -219,63 +219,63 @@ server {
     }
 }
 ```
-Only set `NEXT_PUBLIC_SSE_BASE` during build if SSE must use a different origin.
+Solo configura `NEXT_PUBLIC_SSE_BASE` durante la compilación si SSE debe usar otro origen.
 
 ---
 
-## Development
+## Desarrollo
 
-### Manual Vulnerability Re‑testing
+### Repetición manual de pruebas de vulnerabilidades
 
-The "Re‑test" tab on a task’s vulnerability detail page allows pagination to select vulnerabilities, view historical conclusions/evidence, and manually launch a re‑test. After starting, the tab shows a loading spinner and "Re‑testing" status. Once a fix is confirmed, the vulnerability status updates automatically.
-- Click "Re‑test" on a vulnerability row or in the detail section to open a dedicated re‑test Agent session.
-- New builds include a pre‑configured "retester" Agent (`retester`) which can be customized in Agent Management (prompt, LLM, budget, tools).
-- When a re‑test session finishes with "Fixed", the vulnerability state changes to "Fixed" automatically.
+La pestaña «Re‑test» en la página de detalles de vulnerabilidad de una tarea permite paginar para seleccionar vulnerabilidades, consultar las conclusiones y evidencias históricas e iniciar manualmente una nueva prueba. Después de iniciarla, la pestaña muestra un indicador de carga y el estado «Re‑testing». Cuando se confirma una corrección, el estado de la vulnerabilidad se actualiza automáticamente.
+- Haz clic en «Re‑test» en una fila de vulnerabilidad o en la sección de detalles para abrir una sesión dedicada del agente de nueva prueba.
+- Las compilaciones nuevas incluyen un agente «retester» preconfigurado (`retester`) que puede personalizarse en Agent Management (prompt, LLM, presupuesto, herramientas).
+- Cuando una sesión de nueva prueba termina con «Fixed», el estado de la vulnerabilidad cambia automáticamente a «Fixed».
 
-### Local Run & Test
+### Ejecución y pruebas locales
 
 ```bash
-./dev.sh    # backend (:8787) + traffic proxy (:8788) + frontend next dev (:5173) → http://localhost:5173
+./dev.sh    # backend (:8787) + proxy de tráfico (:8788) + frontend next dev (:5173) → http://localhost:5173
 ```
-- Backend: `go run ./cmd/artex` (omit `-tags embedui` to not embed frontend).
-- Frontend: `cd web && npm run dev` (API proxied to backend, hot reload).
-- Tests: `go test ./...`
-- Mock preview (no backend): `cd web && NEXT_PUBLIC_MOCK=1 npm run dev`
+- Backend: `go run ./cmd/artex` (omite `-tags embedui` para no incrustar el frontend).
+- Frontend: `cd web && npm run dev` (API dirigida al backend, recarga en caliente).
+- Pruebas: `go test ./...`
+- Vista previa simulada (sin backend): `cd web && NEXT_PUBLIC_MOCK=1 npm run dev`
 
 ---
 
-## System Architecture
+## Arquitectura del sistema
 
-ARTEX is an **LLM‑driven autonomous penetration testing system**: Go monolith backend (embedding Next.js frontend) + PostgreSQL. Agent capabilities come from the [`norma`](https://github.com/Autumn-27/norma) SDK (`agentcore`, `tool`, `permission`, `harness`, `memory`, `transcript`). The core features a **dual‑graph architecture** and two autonomous mechanisms:
-- **Worker‑level process‑level information exchange**
-- **Planner multi‑round shared todolist for stable attack chains**
+ARTEX es un **sistema autónomo de pruebas de penetración dirigido por LLM**: backend monolítico en Go (que incrusta el frontend Next.js) + PostgreSQL. Las capacidades de los agentes proceden del SDK [`norma`](https://github.com/Autumn-27/norma) (`agentcore`, `tool`, `permission`, `harness`, `memory`, `transcript`). El núcleo cuenta con una **arquitectura de grafo dual** y dos mecanismos autónomos:
+- **Intercambio de información a nivel de proceso entre trabajadores**
+- **Lista de tareas compartida de varias rondas del planificador para cadenas de ataques estables**
 
-### Overall Layers
+### Capas generales
 ```mermaid
 flowchart TB
-  subgraph FE["Frontend Next.js (go:embed embedded binary)"]
-    UI["Dashboard · Tasks · Assets · Coverage Map · Traffic · Workspaces · System Settings"]
+  subgraph FE["Frontend Next.js (binario incrustado con go:embed)"]
+    UI["Panel · Tareas · Activos · Mapa de cobertura · Tráfico · Espacios de trabajo · Ajustes del sistema"]
   end
-  subgraph SRV["Server (Go net/http)"]
-    API["REST /api/*   JWT Auth   SSE"]
-    ENG["Engine Scheduler Loop"]
-    MGR["Manager  Task/Engine/Store Lifecycle"]
+  subgraph SRV["Servidor (Go net/http)"]
+    API["REST /api/*   Autenticación JWT   SSE"]
+    ENG["Bucle de planificación del motor"]
+    MGR["Gestor del ciclo de vida de tareas, motor y almacenamiento"]
   end
-  subgraph AG["Agent (norma SDK)"]
-    GO["Goals – target decomposition & scope extraction"]
-    PL["Planner – single intent generator"]
-    WK["Worker – executor ×N"]
-    MA["MainAgent – human‑in‑the‑loop"]
+  subgraph AG["Agente (SDK norma)"]
+    GO["Objetivos – descomposición del objetivo y extracción del ámbito"]
+    PL["Planificador – generador único de intenciones"]
+    WK["Trabajador – ejecutor ×N"]
+    MA["Agente principal – supervisión humana"]
   end
   subgraph DB["PostgreSQL"]
-    AGRAPH["Asset Graph – assets / companies / task_scope"]
-    EGRAPH["Exploration Graph – nodes / edges"]
+    AGRAPH["Grafo de activos – activos / empresas / ámbito de tarea"]
+    EGRAPH["Grafo de exploración – nodos / aristas"]
   end
-  subgraph SUB["Support Subsystems"]
-    PROXY["Traffic Record Proxy – MITM + CA"]
-    GUARD["Guard / Intercept – tool approval"]
-    ENR["Enrich – DNS / HTTP async enrichment"]
-    EXT["MCP · Skills · Memory · Report"]
+  subgraph SUB["Subsistemas de soporte"]
+    PROXY["Proxy de registro de tráfico – MITM + CA"]
+    GUARD["Guardia / Intercepción – aprobación de herramientas"]
+    ENR["Enriquecimiento – enriquecimiento DNS / HTTP asincrónico"]
+    EXT["MCP · Habilidades · Memoria · Informes"]
   end
 
   UI -->|HTTP| API
@@ -295,61 +295,57 @@ flowchart TB
   WK -.-> EXT
   MA -.-> EXT
 ```
-| Layer | Responsibility |
+| Capa | Responsabilidad |
 |---|---|
-| **Frontend** | Next.js static export, embedded via `go:embed`; visualizes tasks, assets, exploration graph, coverage map, human‑in‑the‑loop dialogue |
-| **Server** | `net/http` routing, JWT auth, SSE; `Manager` hosts task, engine, DB store lifecycle |
-| **Engine** | Per‑task `plannerLoop` + N worker goroutines; intent retrieval, timeout/pause/drain |
-| **Agent** | Goals / Planner / Worker / MainAgent; `ToolSet` exposes dual‑graph to LLM tools |
-| **DB** | Dual‑graph persisted in Postgres; schema rebuilt idempotently on each start |
-| **Support** | MITM proxy, approval gate, async enrichment, MCP/skills/memory/report |
+| **Frontend** | Exportación estática de Next.js, incrustada mediante `go:embed`; visualiza tareas, activos, grafo de exploración, mapa de cobertura y diálogo con supervisión humana |
+| **Servidor** | Enrutamiento con `net/http`, autenticación JWT y SSE; `Manager` alberga el ciclo de vida de tareas, motor y almacén de base de datos |
+| **Motor** | `plannerLoop` por tarea + N goroutines de trabajadores; recuperación de intenciones, tiempo de espera, pausa y vaciado |
+| **Agente** | Goals / Planner / Worker / MainAgent; `ToolSet` expone el grafo dual a las herramientas del LLM |
+| **BD** | Grafo dual persistido en Postgres; esquema reconstruido de forma idempotente en cada inicio |
+| **Soporte** | Proxy MITM, puerta de aprobación, enriquecimiento asincrónico, MCP/skills/memory/report |
 
-### Dual‑Graph Architecture
-- **Asset Graph** (global shared): Nodes represent `root_domain / subdomain / ip / service / app / endpoint`, grouped by company. Parent‑child relationships and deduplication keys are computed automatically.
-- **Exploration Graph** (per‑task): Nodes represent `goal / intent / fact / finding / hint`; edges (`spawns`, `derived_from`, `yields`, `proves`) form a provenance chain.
-- **Anchors** link exploration nodes to specific assets, enabling both forward (what assets are being tested) and reverse (what intents/facts relate to an asset) queries. This powers asset coverage visualization and testing completeness.
+### Arquitectura de grafo dual
+- **Grafo de activos** (compartido globalmente): Los nodos representan `root_domain / subdomain / ip / service / app / endpoint`, agrupados por empresa. Las relaciones padre-hijo y las claves de deduplicación se calculan automáticamente.
+- **Grafo de exploración** (por tarea): Los nodos representan `goal / intent / fact / finding / hint`; las aristas (`spawns`, `derived_from`, `yields`, `proves`) forman una cadena de procedencia.
+- **Anclajes** conectan los nodos de exploración con activos específicos, permitiendo consultas tanto hacia delante (qué activos se están probando) como hacia atrás (qué intenciones o hechos están relacionados con un activo). Esto permite visualizar la cobertura de activos y la integridad de las pruebas.
 
 ---
 
-## Community
+## Comunidad
 
-Scan the QR code to follow the WeChat public account **SecSentry**; send a private message to join the group.
+Escanea el código QR para seguir la cuenta pública de WeChat **SecSentry**; envía un mensaje privado para unirte al grupo.
 
 ![WeChat SecSentry](screenshots/wx.png)
 
 ---
 
-## References
+## Referencias
 
 https://github.com/oritera/Cairn
 
 ---
 
-## License & Disclaimer
+## Licencia y aviso legal
 
-### Open Source License
+### Licencia de código abierto
 
-This project is licensed under **GNU Affero General Public License v3.0 (AGPL‑3.0)**. See the repository root `LICENSE` file for full terms. Derivative works must also be open‑sourced under AGPL‑3.0, and if you provide the software as a network service, you must make the complete source available to users.
+Este proyecto está licenciado bajo la **GNU Affero General Public License v3.0 (AGPL‑3.0)**. Consulta el archivo `LICENSE` situado en la raíz del repositorio para conocer los términos completos. Las obras derivadas también deben ser de código abierto según la licencia AGPL‑3.0 y, si proporcionas el software como servicio de red, debes poner todo el código fuente a disposición de los usuarios.
 
-> **Important**: The license does not restrict usage purpose. The following usage limits and disclaimer are additional terms from the author that you must follow.
+> **Importante**: La licencia no restringe el propósito de uso. Los siguientes límites de uso y el aviso legal son condiciones adicionales del autor que debes cumplir.
 
-### Allowed Use
-- Reading, learning, and researching the source code.
-- Running locally in an isolated environment for technical verification.
-- Personal learning, academic research, code review, non‑malicious purposes.
+### Usos permitidos
+- Leer, estudiar e investigar el código fuente.
+- Ejecutarlo localmente en un entorno aislado para realizar comprobaciones técnicas.
+- Aprendizaje personal, investigación académiva, revisión de código y fines no maliciosos.
 
-### Prohibited Actions
-- Scanning, probing, exploiting, or attacking any online system or website (authorized or not).
-- Using this tool for real penetration testing, red‑team engagements, or production environments.
-- Illegal activities such as unauthorized intrusion, data theft, ransomware, denial‑of‑service, or any malicious behavior.
-- Violating any applicable laws or regulations in your jurisdiction.
+### Acciones prohibidas
+- Escanear, sondear, explotar o atacar cualquier sistema o sitio web en línea (autorizado o no).
+- Usar esta herramienta para pruebas de penetración reales, operaciones de red team o entornos de producción.
+- Actividades ilegales como la intrusión no autorizada, el robo de datos, el ransomware, la denegación de servicio o cualquier conducta maliciosa.
+- Vulnerar las leyes o normativas aplicables de tu jurisdicción.
 
-### Compliance Responsibility
-You must comply with all local laws regarding cybersecurity, data protection, and computer crime. The author and contributors are not responsible for any damages, data loss, system damage, or legal consequences arising from your use of this tool.
+### Responsabilidad de cumplimiento
+Debes cumplir todas las leyes locales relativas a ciberseguridad, protección de datos y delitos informáticos. El autor y los colaboradores no se responsabilizan de los daños, pérdidas de datos, daños al sistema ni consecuencias legales derivados del uso de esta herramienta.
 
-### Disclaimer
-The project is provided **AS IS**, without any express or implied warranties. The authors and contributors are not liable for any direct or indirect loss, data loss, system damage, or legal disputes resulting from any use of this tool, whether proper or improper.
-
----
-
-The above content is the fully translated English version of the README.
+### Aviso legal
+El proyecto se proporciona **TAL CUAL**, sin garantías expresas ni implícitas de ningún tipo. Los autores y colaboradores no serán responsables de pérdidas directas ni indirectas, pérdida de datos, daños al sistema o litigios derivados de cualquier uso de la herramienta, tanto si es adecuado como si no lo es.
