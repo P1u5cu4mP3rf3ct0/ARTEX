@@ -62,7 +62,7 @@ Permite la sincronización directa de datos de activos desde [ScopeSentry](https
 ### Método 1: Script de instalación con un clic (recomendado)
 
 ```bash
-git clone https://github.com/Autumn-27/ARTEX.git
+git clone https://github.com/P1u5cu4mP3rf3ct0/ARTEX.git
 cd ARTEX
 ./install.sh
 ```
@@ -75,7 +75,7 @@ Tras la instalación, abre **http://localhost:8787** (en la primera visita, ve a
 ### Método 2: Docker Compose (manual)
 
 ```bash
-git clone https://github.com/Autumn-27/ARTEX.git
+git clone https://github.com/P1u5cu4mP3rf3ct0/ARTEX.git
 cd ARTEX
 cp .env.example .env          # rellena POSTGRES_PASSWORD, ANTHROPIC_API_KEY opcional
 docker compose up -d          # descarga la imagen de autumn27/artex + postgres
@@ -89,7 +89,7 @@ Puedes seleccionar `http` (Streamable HTTP) o `sse` (SSE heredado) en los ajuste
 
 ### Método 3: Descargar binarios precompilados (Releases)
 
-Descarga el zip correspondiente desde la página de [Releases](https://github.com/Autumn-27/ARTEX/releases), descomprime para obtener `artex` + `start.sh` (Windows: `start.bat`) + `skills/` + `config.example.json`:
+Descarga el zip correspondiente desde la página de [Releases](https://github.com/P1u5cu4mP3rf3ct0/ARTEX/releases), descomprime para obtener `artex` + `start.sh` (Windows: `start.bat`) + `skills/` + `config.example.json`:
 ```bash
 cp config.example.json config.json   # rellena la conexión a la base de datos
 ./start.sh                           # → http://localhost:8787
@@ -157,7 +157,7 @@ docker image prune -f          # limpieza opcional de imágenes antiguas
 
 ### Método 4: Binario precompilado (Releases)
 
-Descarga el nuevo zip desde [Releases], detén el proceso antiguo, reemplaza `artex` y `skills/` (conserva `config.json` y `data/`) y reinicia:
+Descarga el nuevo zip desde [Releases](https://github.com/P1u5cu4mP3rf3ct0/ARTEX/releases), detén el proceso antiguo, reemplaza `artex` y `skills/` (conserva `config.json` y `data/`) y reinicia:
 ```bash
 cp -r <extracted>/skills ./ && cp <extracted>/artex ./
 ./start.sh
