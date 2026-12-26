@@ -48,13 +48,19 @@ var sevRank = map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3, ""
 // Markdown renders the report.
 func Markdown(in Input) string {
 	var b strings.Builder
+	// Deduplicar antes de contar y listar: un engagement largo repite hallazgos.
+	views := make([]findingView, 0, len(in.Findings))
+	for _, n := range in.Findings {
+		views = append(views, parseFinding(n))
+	}
+	views = dedupeViews(views)
 	fmt.Fprintf(&b, "# 渗透测试报告 — %s\n\n", nz(in.Title, "未命名任务"))
 	fmt.Fprintf(&b, "- **任务目标**：%s\n", nz(in.Goal, "（未指定）"))
 	fmt.Fprintf(&b, "- **生成时间**：%s\n\n", in.GeneratedAt.Format("2006-01-02 15:04:05"))
 
 	// summary
 	fmt.Fprintf(&b, "## 摘要\n\n")
-	fmt.Fprintf(&b, "- 确认发现：**%d** 个\n", len(in.Findings))
+	fmt.Fprintf(&b, "- 确认发现：**%d** 个\n", len(views))
 	fmt.Fprintf(&b, "- 资产：")
 	var types []string
 	for t := range in.AssetCounts {
@@ -71,13 +77,10 @@ func Markdown(in Input) string {
 
 	// findings
 	fmt.Fprintf(&b, "## 发现\n\n")
-	if len(in.Findings) == 0 {
+	if len(views) == 0 {
 		b.WriteString("_本次未确认漏洞。_\n\n")
 	} else {
-		fs := make([]findingView, 0, len(in.Findings))
-		for _, n := range in.Findings {
-			fs = append(fs, parseFinding(n))
-		}
+		fs := append([]findingView(nil), views...)
 		sort.SliceStable(fs, func(i, j int) bool { return sevRank[fs[i].Severity] < sevRank[fs[j].Severity] })
 		for i, f := range fs {
 			fmt.Fprintf(&b, "### %d. [%s] %s\n\n", i+1, strings.ToUpper(nz(f.Severity, "info")), nz(f.Name, nz(f.VulnClass, "未分类")))

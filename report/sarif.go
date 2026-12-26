@@ -94,6 +94,7 @@ func ToSARIF(in Input) ([]byte, error) {
 	for _, n := range in.Findings {
 		fs = append(fs, parseFinding(n))
 	}
+	fs = dedupeViews(fs)
 	return buildSARIF(nz(in.Title, "ARTEX"), fs)
 }
 
