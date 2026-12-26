@@ -5,7 +5,8 @@
 // Todo está detrás de un interruptor: si ARTEX_OTEL no está activado, Init no
 // monta nada y las funciones de instrumentación (StartToolSpan, RecordFinding)
 // son no-ops sin coste. Así el modo MCP y el autónomo funcionan igual con o sin
-// telemetría.
+// telemetría. Encendido, la exportación es por lotes (asíncrona), así que no
+// añade latencia al camino caliente de las tool calls.
 //
 // Variables de entorno (estándar OTEL):
 //
@@ -33,6 +34,16 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
+// shutdownTimeout acota el apagado: un Collector caído o ausente no debe poder
+// colgar la salida de serve-mcp esperando a vaciar los lotes.
+const shutdownTimeout = 5 * time.Second
+
+// toolDurationBucketsMs son los límites (en ms) del histograma de duración de
+// tool calls. Las tools MCP son operaciones de BD (sub-segundo casi siempre);
+// estos buckets dan resolución donde importa y acotan la memoria por serie,
+// en vez de los buckets por defecto del SDK (pensados para segundos).
+var toolDurationBucketsMs = []float64{1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000}
+
 var (
 	enabled  bool
 	tracer   trace.Tracer
@@ -50,8 +61,8 @@ func enabledFromEnv() bool {
 }
 
 // Init monta los proveedores OTel (trazas y métricas) si ARTEX_OTEL está activo.
-// Devuelve una función de cierre que vacía y apaga los proveedores; si la
-// telemetría está desactivada, devuelve un cierre no-op.
+// Devuelve una función de cierre que vacía y apaga los proveedores (con timeout
+// propio); si la telemetría está desactivada, devuelve un cierre no-op.
 func Init(ctx context.Context, serviceName, version string) (shutdown func(context.Context) error, err error) {
 	noop := func(context.Context) error { return nil }
 	if !enabledFromEnv() {
@@ -78,15 +89,23 @@ func Init(ctx context.Context, serviceName, version string) (shutdown func(conte
 	)
 	otel.SetTracerProvider(tp)
 
-	// Métricas (OTLP/HTTP, lector periódico).
+	// Métricas (OTLP/HTTP, lector periódico) con buckets explícitos para la
+	// duración de tool calls.
 	metricExp, err := otlpmetrichttp.New(ctx)
 	if err != nil {
-		_ = tp.Shutdown(ctx)
+		_ = shutdownWithTimeout(ctx, tp.Shutdown)
 		return noop, err
 	}
+	durationView := sdkmetric.NewView(
+		sdkmetric.Instrument{Name: "artex.toolcall.duration"},
+		sdkmetric.Stream{Aggregation: sdkmetric.AggregationExplicitBucketHistogram{
+			Boundaries: toolDurationBucketsMs,
+		}},
+	)
 	mp := sdkmetric.NewMeterProvider(
 		sdkmetric.WithReader(sdkmetric.NewPeriodicReader(metricExp)),
 		sdkmetric.WithResource(res),
+		sdkmetric.WithView(durationView),
 	)
 	otel.SetMeterProvider(mp)
 
@@ -104,8 +123,8 @@ func Init(ctx context.Context, serviceName, version string) (shutdown func(conte
 	enabled = true
 
 	return func(c context.Context) error {
-		err1 := tp.Shutdown(c)
-		err2 := mp.Shutdown(c)
+		err1 := shutdownWithTimeout(c, tp.Shutdown)
+		err2 := shutdownWithTimeout(c, mp.Shutdown)
 		if err1 != nil {
 			return err1
 		}
@@ -113,9 +132,17 @@ func Init(ctx context.Context, serviceName, version string) (shutdown func(conte
 	}, nil
 }
 
+// shutdownWithTimeout ejecuta fn con un contexto acotado, para que un exportador
+// que no puede contactar con el Collector no bloquee la salida.
+func shutdownWithTimeout(parent context.Context, fn func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(parent, shutdownTimeout)
+	defer cancel()
+	return fn(ctx)
+}
+
 // StartToolSpan abre un span para una llamada a herramienta MCP y devuelve una
-// función de cierre que registra el error (si lo hay) y la duración. No-op si la
-// telemetría está desactivada.
+// función de cierre que registra el estado (OK o error) y la duración. No-op si
+// la telemetría está desactivada.
 func StartToolSpan(ctx context.Context, toolName string) (context.Context, func(err error)) {
 	if !enabled || tracer == nil {
 		return ctx, func(error) {}
@@ -128,6 +155,8 @@ func StartToolSpan(ctx context.Context, toolName string) (context.Context, func(
 		if err != nil {
 			span.RecordError(err)
 			span.SetStatus(codes.Error, err.Error())
+		} else {
+			span.SetStatus(codes.Ok, "")
 		}
 		span.End()
 		if toolDur != nil {
@@ -137,11 +166,13 @@ func StartToolSpan(ctx context.Context, toolName string) (context.Context, func(
 	}
 }
 
-// RecordFinding incrementa el contador de findings por severidad. No-op si la
-// telemetría está desactivada.
+// RecordFinding incrementa el contador de findings por severidad y, si hay un
+// span activo en el contexto, le anota la severidad. No-op si la telemetría está
+// desactivada.
 func RecordFinding(ctx context.Context, severity string) {
 	if !enabled || findings == nil {
 		return
 	}
 	findings.Add(ctx, 1, metric.WithAttributes(attribute.String("artex.finding.severity", severity)))
+	trace.SpanFromContext(ctx).SetAttributes(attribute.String("artex.finding.severity", severity))
 }
