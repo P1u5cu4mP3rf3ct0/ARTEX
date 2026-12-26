@@ -1,351 +1,246 @@
 # ARTEX
 
-Sistema autónomo de pruebas de penetración con IA (backend en Go + frontend Next.js)
+**Plataforma autónoma de auditoría y pentest asistida por IA, operada desde tu suscripción de Claude (sin API key) y validada contra tu SIEM.**
 
-🌐 **Demostración en directo**: https://artex-demo.vercel.app/
+Backend en Go + frontend Next.js. Fork/variante de [BaaRai/ARTEX](https://github.com/BaaRai/ARTEX) (AGPL-3.0), con un nuevo modo **servidor MCP** para usar Claude Pro/Max a través de Claude Code, integración con **Wazuh** y **Splunk** vía **OpenTelemetry**, alertado al **SOC**, y un módulo de **SIEM Detection Validation** (purple team) que comprueba si tu SIEM detecta lo que ARTEX ejecuta.
 
----
-
-## Resumen de capturas
-
-> Para ver la interacción completa, visita la [demostración en línea](https://artex-demo.vercel.app/).
-
-| Panel de control (resumen / uso de tokens / flujo de actividad) | Lista de tareas |
-| :---: | :---: |
-| ![Panel de control](screenshots/dashboard.png) | ![Tareas](screenshots/tasks.png) |
-
-| Ejecución de tareas (sesión / llamadas a herramientas) | Grafo de exploración |
-| :---: | :---: |
-| ![Ejecución](screenshots/sessions.png) | ![Grafo](screenshots/graph.png) |
-
-| Hallazgos | Activos |
-| :---: | :---: |
-| ![Hallazgos](screenshots/findings.png) | ![Activos](screenshots/assets.png) |
-
-| Mapa de cobertura de activos (disposición dirigida por fuerzas, destacados de pruebas, contraer/expandir nodos) |
-| :---: |
-| ![Cobertura de activos](screenshots/assets_test.png) |
-
-| Registro de tráfico | Conversación con supervisión humana |
-| :---: | :---: |
-| ![Tráfico](screenshots/traffic.png) | ![Chat](screenshots/chat.png) |
-
-| Gestión de agentes | Configuración de LLM |
-| :---: | :---: |
-| ![Agente](screenshots/agents.png) | ![LLM](screenshots/llm.png) |
-
-| Aprobación de intercepción | Registros del backend |
-| :---: | :---: |
-| ![Intercepción](screenshots/intercept.png) | ![Registros](screenshots/logs.png) |
+> **Solo uso autorizado.** ARTEX es una herramienta de seguridad ofensiva para pentest, red/purple team, CTFs y laboratorios. Úsala únicamente contra sistemas propios o con permiso explícito por escrito. En un banco, eso implica alcance firmado, ventana de pruebas acordada y aviso previo al SOC.
 
 ---
 
-## Detalles del registro de aprobaciones
+## Tabla de contenidos
 
-Los «Approval Records» globales y las «Intercept Approvals» a nivel de tarea, así como las tarjetas de aprobación en las conversaciones, pueden expandirse para ver los detalles. La estructura sigue el componente usado en el [componente de detalle de aprobaciones de AegisHook](https://github.com/RuoJi6/AegisHook/blob/main/web/src/components/CallDetail.vue), utilizando el componente y el tema de ARTEX.
+- [Dos formas de usar ARTEX](#dos-formas-de-usar-artex)
+- [Modo MCP: usar tu Claude Pro sin API key](#modo-mcp-usar-tu-claude-pro-sin-api-key)
+  - [Por qué este es el camino correcto](#por-qué-este-es-el-camino-correcto)
+  - [Arquitectura del modo MCP](#arquitectura-del-modo-mcp)
+  - [Montaje paso a paso](#montaje-paso-a-paso)
+  - [Qué herramientas MCP expone ARTEX](#qué-herramientas-mcp-expone-artex)
+- [Observabilidad y SIEM](#observabilidad-y-siem)
+  - [OpenTelemetry como columna vertebral](#opentelemetry-como-columna-vertebral)
+  - [Splunk (HEC)](#splunk-hec)
+  - [Wazuh](#wazuh)
+  - [Alertado al SOC](#alertado-al-soc)
+- [Módulo SIEM Detection Validation (purple team)](#módulo-siem-detection-validation-purple-team)
+- [Plan de implementación por fases](#plan-de-implementación-por-fases)
+- [Instalación](#instalación)
+- [Seguridad y cumplimiento](#seguridad-y-cumplimiento)
+- [Licencia y atribución](#licencia-y-atribución)
 
 ---
 
-## Sincronización de activos (ScopeSentry)
+## Dos formas de usar ARTEX
 
-Permite la sincronización directa de datos de activos desde [ScopeSentry](https://github.com/Autumn-27/ScopeSentry), lo que evita recopilaciones duplicadas:
-- En la página **Asset Sync**, introduce la dirección de ScopeSentry y la clave API para conectar el origen de datos.
-- Elige los destinos de sincronización y los tipos de activos (dominios / subdominios / IP / puertos / sitios / puntos finales…) por **Project** o **Task**.
-- Importa con un clic y fusiona según el ámbito de activos de la empresa, haciendo que los activos puedan utilizarse directamente en el grafo de activos de ARTEX para los agentes.
+ARTEX puede operar de dos maneras, y el objetivo de este proyecto es que la primera sea la principal:
+
+| | **Modo MCP (nuevo, recomendado)** | **Modo autónomo (clásico)** |
+|---|---|---|
+| Cerebro | **Claude Code** con tu suscripción | Bucle propio de ARTEX (`agent/`) |
+| Credencial LLM | Ninguna API key: login de suscripción | `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / Ollama |
+| Rol de ARTEX | **Servidor MCP** + estado + evidencias | Plataforma completa |
+| Coste | Incluido en tu plan Pro/Max | Consumo de API o modelo local |
+
+Ambos comparten el mismo PostgreSQL, el mismo grafo de assets/exploración, las mismas evidencias de tráfico y el mismo panel web. Puedes alternar según la tarea.
+
+---
+
+## Modo MCP: usar tu Claude Pro sin API key
+
+### Por qué este es el camino correcto
+
+La suscripción **Claude Pro/Max no es una credencial de API genérica**: solo está autorizada a través de clientes de primera parte de Anthropic (claude.ai, las apps y **Claude Code**). Por eso ARTEX **no** mete el token de la suscripción en su bucle interno contra `/v1/messages`.
+
+En su lugar, invertimos la arquitectura: **Claude Code es el agente** (iniciado con `claude auth login`, que es primera parte y está permitido) y **ARTEX es el servidor MCP** que Claude Code invoca. Así usas tu Pro sin API key, dentro de las condiciones de uso, y sin riesgo de que te limiten o bloqueen la cuenta.
+
+> ⚠️ **No uses el truco del token OAuth.** Extraer el token de `claude setup-token` y mandarlo como Bearer a la API desde el bucle autónomo incumple las condiciones de la suscripción y suele acabar en baneo. El modo MCP logra el mismo objetivo de forma sostenible y, además, con mejor control y auditoría.
+
+### Arquitectura del modo MCP
+
+```
+┌────────────────────┐     MCP (stdio / HTTP)     ┌───────────────────────────┐
+│     Claude Code      │ ───────────────────────────▶│   ARTEX  (serve-mcp)       │
+│  (tu suscripción Pro)│                             │                           │
+│  = el "cerebro"      │ ◀───────────────────────────│  • catálogo de tools MCP  │
+└─────────┬────────────┘   resultados / contexto     │  • grafo assets/explor.   │
+          │                                          │  • findings + evidencias  │
+          │  comandos de shell (nmap, ffuf, curl…)   │  • proxy de grabación     │
+          ▼                                          │  • PostgreSQL              │
+┌────────────────────┐    tráfico HTTPS capturado    └─────────────┬─────────────┘
+│  Proxy de grabación │◀───────────────────────────────────────────┘
+│   (traffic/)        │                                             │ OTLP
+└────────────────────┘                                             ▼
+                                               ┌───────────────────────────────┐
+                                               │  OpenTelemetry Collector        │
+                                               └───┬───────────────┬────────────┘
+                                                   ▼               ▼
+                                              Splunk (HEC)     Wazuh (indexer)
+                                                   │               │
+                                                   └──────▶  SOC  ◀─┘
+```
+
+Claude Code decide qué probar y en qué orden; ARTEX ejecuta, registra assets, planifica intents, guarda findings con su tráfico de evidencia, lleva la cobertura y emite telemetría. El panel web pasa a ser el **tablero de observación en vivo** (lo que escribe Claude Code vía MCP, lo ven los humanos en la web).
+
+### Montaje paso a paso
+
+El montaje completo y los detalles de transporte están en **[docs/mcp-server.md](docs/mcp-server.md)**. Resumen:
+
+**1. Arranca PostgreSQL e inicializa el engagement** (igual que hoy):
+
+```bash
+cp config.example.json config.json   # rellena la conexión a la base de datos
+./start.sh                            # el backend queda en http://localhost:8787
+```
+
+**2. Inicia sesión en Claude Code con tu suscripción** (primera parte, sin API key):
+
+```bash
+claude auth login       # elige "Claude account (Pro/Max)"
+claude auth status      # confirma el login
+```
+
+**3. Arranca ARTEX en modo servidor MCP** (subcomando nuevo, ver [plan fase 1](#plan-de-implementación-por-fases)):
+
+```bash
+artex serve-mcp --stdio --pg "postgres://localhost/artex" --proxy 127.0.0.1:8788
+```
+
+- `--stdio` expone el servidor por stdin/stdout para que lo lance Claude Code.
+- `--proxy` levanta el proxy de grabación; apunta tus herramientas a `http://127.0.0.1:8788` para capturar tráfico y atarlo a los findings.
+- Para otros clientes (Cursor, Cline, Windsurf) usa el transporte HTTP: `artex serve-mcp --http 127.0.0.1:8789` con cabecera `Authorization: Bearer <token>`.
+
+**4. Declara el servidor en Claude Code** (`~/.claude.json` o un `.mcp.json` del proyecto):
+
+```json
+{
+  "mcpServers": {
+    "artex": {
+      "command": "artex",
+      "args": ["serve-mcp", "--stdio", "--pg", "${ARTEX_PG}", "--proxy", "127.0.0.1:8788"]
+    }
+  }
+}
+```
+
+**5. Lanza Claude Code y pídele la auditoría**:
+
+```
+claude
+> Audita 10.0.0.0/24 de nuestro laboratorio, empezando por reconocimiento. Alcance autorizado: ticket SEC-1234.
+```
+
+Claude llamará a `graph_overview` para orientarse, insertará assets, planificará intents, probará superficies, registrará findings con evidencia y actualizará la cobertura. Si paras y vuelves mañana, `graph_overview` lo retoma donde estaba.
+
+### Qué herramientas MCP expone ARTEX
+
+El catálogo MCP reexpone la lógica que hoy usa tu planner interno (`agent/tools*.go`, `db/`). Agrupado:
+
+- **Orientación y objetivos**: `graph_overview`, `set_goals`, `prove_goal`, `update_engagement`.
+- **Assets y alcance**: `insert_assets`, `list_assets`, `asset_search`, `scope_check`.
+- **Exploración**: `add_intent`, `record_fact`, `record_coverage`.
+- **Findings y evidencia**: `report_finding`, `bind_finding_traffic`, `retest_finding`, `generate_report`.
+- **Tráfico**: `traffic_hosts`, `traffic_search`, `traffic_get`, `traffic_replay`.
+- **Validación de detección (purple team)**: `siemval_tag_action`, `siemval_check_detection`, `siemval_coverage_report` (ver módulo abajo).
+
+---
+
+## Observabilidad y SIEM
+
+### OpenTelemetry como columna vertebral
+
+En lugar de escribir un conector a medida para cada SIEM, ARTEX emite **telemetría OpenTelemetry (OTLP)** y un **OpenTelemetry Collector** la reparte a Splunk, Wazuh y lo que quieras añadir después. Un solo pipeline, neutro de proveedor.
+
+Qué emite ARTEX:
+
+- **Trazas**: `engagement → task → intent → tool_call` como spans anidados, con atributos `artex.task.id`, `artex.intent.id`, `artex.tool.name`, `artex.asset.id`, `artex.attack.technique` (MITRE ATT&CK).
+- **Métricas**: findings por severidad, llamadas a herramientas, latencias, cobertura, tasa de detección del SIEM.
+- **Logs**: eventos de hallazgo y cambios de estado (reaprovechando `notify.Snapshot`).
+
+Detalles, convenciones semánticas y config del Collector: **[docs/integrations/opentelemetry.md](docs/integrations/opentelemetry.md)**.
+
+### Splunk (HEC)
+
+La vía más rápida, porque reutiliza el **canal webhook genérico** que ya tienes en `notify/webhook.go`: cada finding se envía al **HTTP Event Collector** de Splunk como un evento JSON con `sourcetype=artex:finding`. En paralelo, el Collector OTLP puede exportar trazas y métricas a Splunk. Mapeo de campos a Splunk CIM, plantilla HEC y *correlation searches* para notables del SOC en **[docs/integrations/splunk.md](docs/integrations/splunk.md)**.
+
+### Wazuh
+
+ARTEX emite eventos JSON que un agente Wazuh recoge (o que llegan al Wazuh Indexer vía el Collector). Se incluyen **decoders y reglas** que mapean los campos de ARTEX a alertas Wazuh, con `level` derivado de la severidad del finding, y el `rule.id` reservado para ATT&CK. Config de agente, decoders, reglas y consultas al indexer en **[docs/integrations/wazuh.md](docs/integrations/wazuh.md)**.
+
+### Alertado al SOC
+
+El enrutado por severidad es explícito:
+
+| Severidad ARTEX | Wazuh level | Acción SOC |
+|---|---|---|
+| `critical` | 13–15 | Notable inmediato + guardia |
+| `high` | 10–12 | Notable + cola prioritaria |
+| `medium` | 7–9 | Alerta agregada |
+| `low` | 3–6 | Solo registro/dashboard |
+
+El SOC recibe estas alertas con el contexto (asset, técnica ATT&CK, enlace al finding en ARTEX) para poder actuar y, sobre todo, para **medir su propia capacidad de detección** con el módulo siguiente.
+
+---
+
+## Módulo SIEM Detection Validation (purple team)
+
+El valor diferencial para un estudio de tu infraestructura: **comprobar si el SIEM detecta los ataques que ARTEX ejecuta.** No basta con atacar; hay que saber qué se te escapa.
+
+Cómo funciona:
+
+1. **Etiquetado**: cada acción ofensiva relevante se marca con un `correlation_id`, su técnica **MITRE ATT&CK**, el asset objetivo y la ventana temporal (`siemval_tag_action`).
+2. **Consulta de vuelta**: tras un retardo configurable (para dar margen a la ingesta del SIEM), el módulo pregunta al SIEM si hubo detección en esa ventana para ese host/técnica (`siemval_check_detection`):
+   - **Splunk**: ejecuta una búsqueda sobre la ventana y clasifica si hubo evento / notable.
+   - **Wazuh**: consulta el Wazuh Indexer (OpenSearch) / API por alertas en la ventana.
+3. **Clasificación**: `detected` / `alerted` (saltó notable) / `partial` / `not_detected`, guardado como `detection_result` ligado al finding y a la técnica.
+4. **Matriz de cobertura de detección**: informe ATT&CK técnica × ¿detectada?, con tasa global (`siemval_coverage_report`). Este es el entregable que quiere el SOC: dónde hay ceguera y qué regla falta.
+
+Esto cierra el bucle **ataque → detección esperada → verificación → mejora de reglas**. Diseño completo, esquema de BD (`detection_results`) y las tres tools MCP en **[docs/siem-detection-validation.md](docs/siem-detection-validation.md)**.
+
+---
+
+## Plan de implementación por fases
+
+Para avanzar sin liarnos, un reto por fase. El plan detallado (objetivos, archivos a tocar, criterios de aceptación y riesgos de cada fase) está en **[docs/ROADMAP.md](docs/ROADMAP.md)**. Resumen:
+
+| Fase | Reto | Resultado |
+|---|---|---|
+| **0** | Base y decisiones | Alcance, convenciones, feature flags |
+| **1** | **MCP server mode** | Claude Pro sin API key moviendo ARTEX |
+| **2** | **OpenTelemetry** | Trazas/métricas/logs por OTLP (la columna) |
+| **3** | **Splunk (HEC)** | Findings y telemetría en Splunk |
+| **4** | **Wazuh** | Eventos, decoders y reglas en Wazuh |
+| **5** | **Alertado SOC** | Enrutado por severidad + ATT&CK |
+| **6** | **SIEM Detection Validation** | Matriz de cobertura purple team |
+| **7** | **Endurecimiento** (mis mejoras) | Audit log firmado, egress, evals, RBAC |
+
+Las fases 1 y 2 son la base de todo; 3–5 se apoyan en 2; la 6 necesita 1–5 y el mapeo ATT&CK; la 7 se puede ir intercalando.
 
 ---
 
 ## Instalación
 
-> Requiere una base de datos **PostgreSQL**; configura el **LLM** (define `ANTHROPIC_API_KEY` o `OPENAI_API_KEY`, también configurable desde la interfaz).
-
-### Método 1: Script de instalación con un clic (recomendado)
+Idéntica al modo clásico (PostgreSQL + binario o Docker). La única diferencia del modo MCP es que, en vez de configurar una API key, inicias sesión en Claude Code y arrancas `artex serve-mcp`. Ver [Montaje paso a paso](#montaje-paso-a-paso) y [docs/mcp-server.md](docs/mcp-server.md).
 
 ```bash
 git clone https://github.com/P1u5cu4mP3rf3ct0/ARTEX.git
 cd ARTEX
 ./install.sh
 ```
-El script hará lo siguiente:
-- Detectará o instalará automáticamente Docker → permitirá elegir **① Full Docker** o **② Local Build**:
-  - **① Full Docker**: Solicitará una contraseña de Postgres (pulsa Intro para generar una aleatoria) → escribirá automáticamente `.env` → `docker compose up -d`.
-  - **② Local Build**: Permitirá elegir una base de datos (existente o iniciada con Docker) → generará `config.json` → compilará el binario de Go → iniciará el proceso.
-Tras la instalación, abre **http://localhost:8787** (en la primera visita, ve a `/setup` para establecer la contraseña de administrador).
-
-### Método 2: Docker Compose (manual)
-
-```bash
-git clone https://github.com/P1u5cu4mP3rf3ct0/ARTEX.git
-cd ARTEX
-cp .env.example .env          # rellena POSTGRES_PASSWORD, ANTHROPIC_API_KEY opcional
-docker compose up -d          # descarga la imagen de autumn27/artex + postgres
-# → http://localhost:8787
-```
-La imagen incluye herramientas comunes (ripgrep, curl, vim, npm, nmap…). `./skills` y `./data` se montan para conservar los datos.
-
-### Configuración remota de MCP
-
-Puedes seleccionar `http` (Streamable HTTP) o `sse` (SSE heredado) en los ajustes del sistema. Los servicios SSE suelen usar `GET /sse` para establecer un flujo de eventos y luego reciben solicitudes JSON-RPC mediante `/message?sessionId=...`. Configura la URL como `/sse` y establece la cabecera `Authorization=Bearer <token>`.
-
-### Método 3: Descargar binarios precompilados (Releases)
-
-Descarga el zip correspondiente desde la página de [Releases](https://github.com/P1u5cu4mP3rf3ct0/ARTEX/releases), descomprime para obtener `artex` + `start.sh` (Windows: `start.bat`) + `skills/` + `config.example.json`:
-```bash
-cp config.example.json config.json   # rellena la conexión a la base de datos
-./start.sh                           # → http://localhost:8787
-```
-> Usa `start.sh` / `start.bat` para iniciar; no ejecutes `./artex` directamente. Se trata de un script de demonio: cuando el programa se detiene, el código de salida determina si debe reiniciarse. El botón «actualización con un clic» de la página depende de este script.
-> Ejemplo de demonio en segundo plano: `nohup ./start.sh >artex.log 2>&1 &`.
-
-### Método 4: Compilar desde el código fuente (binario único)
-
-```bash
-# Exportación estática del frontend
-cd web && npm ci && npm run build:static && cd ..
-# Copiar en el directorio embebido
-cp -r web/out server/webui/dist
-# Compilar (usar -tags embedui para incrustar el frontend)
-CGO_ENABLED=0 go build -tags embedui -o artex ./cmd/artex
-./start.sh
-```
-
-### Método 5: Paquete de lanzamiento multiplataforma
-
-`build.sh` compila e incrusta el frontend, elimina la información de depuración y comprime el zip de distribución. El modo de lanzamiento genera paquetes zip para Linux amd64/arm64, macOS amd64/arm64 y Windows amd64:
-```bash
-./build.sh --release
-# Salida: dist/artex-0.3.3-*.zip
-```
-Los binarios autoextraíbles de UPX pueden ser incompatibles con algunos núcleos de Linux, entornos de virtualización o políticas de seguridad, por lo que están desactivados de forma predeterminada. Puedes activarlos con `ARTEX_TARGETS` y `--upx` cuando hayas confirmado la compatibilidad.
 
 ---
 
-## Actualización y mejora
+## Seguridad y cumplimiento
 
-> La actualización reemplaza el programa sin tocar los datos: el volumen de PostgreSQL `pgdata`, `./data` (`jwt.key` / SQLite, etc.) y `./skills` se conservan. **Las migraciones de base de datos son automáticas**: cada inicio ejecuta `schema.sql` de forma idempotente (añade columnas y crea índices si no existen).
+Pensado para un entorno regulado (banca):
 
-### Método 1: Actualización con un clic desde la interfaz (recomendado)
-
-En la página **System Settings** (barra lateral → `/system/settings`), la tarjeta **Version & Update** permite buscar e instalar nuevas versiones sin iniciar sesión en el servidor.
-- Haz clic en **Update** → descarga la versión correspondiente a la plataforma actual → compara `SHA256SUMS` → realiza una prueba básica del nuevo binario → lo prepara como `artex.new` → el programa termina y `start.sh` / `start.bat` reinician automáticamente con la nueva versión.
-- **Gestión de errores**: Si la verificación o la prueba básica falla, el archivo preparado se descarta y se continúa con la versión actual. Si la nueva versión falla al iniciar tres veces consecutivas, se restaura `artex.old` (el binario defectuoso permanece como `artex.failed` para depuración).
-- **Revertir**: La versión anterior se conserva como `artex.old`; puedes revertir desde la interfaz. El esquema de la base de datos no se revierte.
-- **Nota**: Las actualizaciones interrumpen las tareas en ejecución; realízalas durante periodos de inactividad.
-- **Docker**: Actualizar el contenedor solo reemplaza el binario, no las herramientas incrustadas; después de `docker compose up -d`, el contenedor volverá a las versiones originales de la imagen. Usa `docker compose pull artex && docker compose up -d artex` para actualizar también la imagen.
-- **Proxy**: Si GitHub requiere un proxy, configura un **proxy global** en la misma página; las actualizaciones se realizarán a través de él.
-
-### Método 2: Script de actualización con un clic
-
-```bash
-cd ARTEX
-./update.sh
-```
-El script ejecuta opcionalmente `git pull` y permite elegir **① Docker Update** o **② Local Build Update** (siguiendo el patrón de `install.sh`):
-- **① Docker**: Especifica la etiqueta de imagen de destino (Intro utiliza el `ARTEX_TAG` de `.env`, cuyo valor predeterminado es `latest`) → `docker compose pull` → `docker compose up -d` (el cambio de imagen Docker activa la migración).
-- **② Local**: Reconstruye los activos estáticos del frontend → vuelve a compilar `./artex` (los cambios tendrán efecto después del reinicio).
-
-### Método 3: Actualización manual de Docker Compose
-
-```bash
-cd ARTEX
-git pull                       # actualiza compose / scripts (opcional)
-# Especifica la versión: define ARTEX_TAG=v0.2.0 en .env; si no, usa latest
-docker compose pull artex
-docker compose up -d artex     # cambia la imagen y reinicia → migración automática del esquema
-docker image prune -f          # limpieza opcional de imágenes antiguas
-```
-
-### Método 4: Binario precompilado (Releases)
-
-Descarga el nuevo zip desde [Releases](https://github.com/P1u5cu4mP3rf3ct0/ARTEX/releases), detén el proceso antiguo, reemplaza `artex` y `skills/` (conserva `config.json` y `data/`) y reinicia:
-```bash
-cp -r <extracted>/skills ./ && cp <extracted>/artex ./
-./start.sh
-```
-
-### Método 5: Compilar desde el código fuente
-
-```bash
-git pull
-cd web && npm ci && npm run build:static && cd ..
-cp -r web/out server/webui/dist
-CGO_ENABLED=0 go build -tags embedui -o artex ./cmd/artex
-# Reiniciar
-./start.sh
-```
+- **Alcance autorizado obligatorio**: las tools rechazan objetivos fuera del scope del engagement.
+- **Egress controlado**: los comandos del agente solo alcanzan proxy/DNS/scope (`guard/` + firewall por tarea).
+- **Audit log a prueba de manipulación**: cada tool call encadenada con hash (fase 7).
+- **Cifrado de credenciales en reposo** y enmascarado de secretos en logs y notificaciones (`notify/mask.go` ya enmascara).
+- **Evidencia trazable**: cada finding atado a su request/response real (`db/finding_traffic.go`).
+- **Aviso al SOC**: el propio ARTEX notifica el inicio del engagement, para que una auditoría autorizada no se confunda con un incidente real.
 
 ---
 
-## Configuración
+## Licencia y atribución
 
-**Base de datos** (`config.json` o mediante la variable de entorno `ARTEX_PG_DSN`):
-```json
-{
-  "database": {
-    "host": "127.0.0.1",
-    "port": 5432,
-    "user": "artex",
-    "password": "yourpass",
-    "dbname": "artex",
-    "sslmode": "disable"
-  }
-}
-```
-**LLM**: `export ANTHROPIC_API_KEY=sk-...` (o `OPENAI_API_KEY`), también configurable en la página **LLM Configuration** de la interfaz.
-Opcional: `ARTEX_LLM_PROVIDER`, `ARTEX_LLM_MODEL`, `ARTEX_LLM_BASE_URL`, `ARTEX_LLM_PROXY`.
-**Concurrencia**: El número de trabajadores por tarea puede configurarse en **System Settings** (valor predeterminado: 3).
-**Parámetros comunes**: `./start.sh -addr :8787 -proxy :8788` (se pasa directamente a `artex`).
-
-### Despliegue con proxy inverso (HTTPS / exposición exclusiva del puerto 443)
-
-El frontend y la API/SSE comparten el mismo puerto del backend (por defecto `:8787`). El flujo de actividad en tiempo real usa el mismo origen, por lo que **no es necesario configurar `NEXT_PUBLIC_SSE_BASE`**. Expón solo el puerto 443 hacia el exterior y mantén el 8787 como interno.
-SSE requiere desactivar el almacenamiento en búfer; de lo contrario, los navegadores pueden conectarse pero no recibir eventos. Ejemplo con Nginx:
-```nginx
-server {
-    listen 443 ssl;
-    server_name your.domain.com;
-    # ssl_certificate / ssl_certificate_key ...
-
-    location / {
-        proxy_pass http://127.0.0.1:8787;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        # Configuración crítica de SSE:
-        proxy_buffering off;
-        proxy_cache off;
-        proxy_read_timeout 3600s;
-        proxy_http_version 1.1;
-        proxy_set_header Connection "";
-    }
-}
-```
-Solo configura `NEXT_PUBLIC_SSE_BASE` durante la compilación si SSE debe usar otro origen.
-
----
-
-## Desarrollo
-
-### Repetición manual de pruebas de vulnerabilidades
-
-La pestaña «Re‑test» en la página de detalles de vulnerabilidad de una tarea permite paginar para seleccionar vulnerabilidades, consultar las conclusiones y evidencias históricas e iniciar manualmente una nueva prueba. Después de iniciarla, la pestaña muestra un indicador de carga y el estado «Re‑testing». Cuando se confirma una corrección, el estado de la vulnerabilidad se actualiza automáticamente.
-- Haz clic en «Re‑test» en una fila de vulnerabilidad o en la sección de detalles para abrir una sesión dedicada del agente de nueva prueba.
-- Las compilaciones nuevas incluyen un agente «retester» preconfigurado (`retester`) que puede personalizarse en Agent Management (prompt, LLM, presupuesto, herramientas).
-- Cuando una sesión de nueva prueba termina con «Fixed», el estado de la vulnerabilidad cambia automáticamente a «Fixed».
-
-### Ejecución y pruebas locales
-
-```bash
-./dev.sh    # backend (:8787) + proxy de tráfico (:8788) + frontend next dev (:5173) → http://localhost:5173
-```
-- Backend: `go run ./cmd/artex` (omite `-tags embedui` para no incrustar el frontend).
-- Frontend: `cd web && npm run dev` (API dirigida al backend, recarga en caliente).
-- Pruebas: `go test ./...`
-- Vista previa simulada (sin backend): `cd web && NEXT_PUBLIC_MOCK=1 npm run dev`
-
----
-
-## Arquitectura del sistema
-
-ARTEX es un **sistema autónomo de pruebas de penetración dirigido por LLM**: backend monolítico en Go (que incrusta el frontend Next.js) + PostgreSQL. Las capacidades de los agentes proceden del SDK [`norma`](https://github.com/Autumn-27/norma) (`agentcore`, `tool`, `permission`, `harness`, `memory`, `transcript`). El núcleo cuenta con una **arquitectura de grafo dual** y dos mecanismos autónomos:
-- **Intercambio de información a nivel de proceso entre trabajadores**
-- **Lista de tareas compartida de varias rondas del planificador para cadenas de ataques estables**
-
-### Capas generales
-```mermaid
-flowchart TB
-  subgraph FE["Frontend Next.js (binario incrustado con go:embed)"]
-    UI["Panel · Tareas · Activos · Mapa de cobertura · Tráfico · Espacios de trabajo · Ajustes del sistema"]
-  end
-  subgraph SRV["Servidor (Go net/http)"]
-    API["REST /api/*   Autenticación JWT   SSE"]
-    ENG["Bucle de planificación del motor"]
-    MGR["Gestor del ciclo de vida de tareas, motor y almacenamiento"]
-  end
-  subgraph AG["Agente (SDK norma)"]
-    GO["Objetivos – descomposición del objetivo y extracción del ámbito"]
-    PL["Planificador – generador único de intenciones"]
-    WK["Trabajador – ejecutor ×N"]
-    MA["Agente principal – supervisión humana"]
-  end
-  subgraph DB["PostgreSQL"]
-    AGRAPH["Grafo de activos – activos / empresas / ámbito de tarea"]
-    EGRAPH["Grafo de exploración – nodos / aristas"]
-  end
-  subgraph SUB["Subsistemas de soporte"]
-    PROXY["Proxy de registro de tráfico – MITM + CA"]
-    GUARD["Guardia / Intercepción – aprobación de herramientas"]
-    ENR["Enriquecimiento – enriquecimiento DNS / HTTP asincrónico"]
-    EXT["MCP · Habilidades · Memoria · Informes"]
-  end
-
-  UI -->|HTTP| API
-  API --> MGR --> ENG
-  ENG --> PL
-  ENG --> WK
-  API --> MA
-  API --> GO
-  PL --> DB
-  WK --> DB
-  MA --> DB
-  GO --> DB
-  WK -->|"Bash / HTTP full trace"| PROXY
-  WK --> GUARD
-  WK --> ENR
-  PL -.-> EXT
-  WK -.-> EXT
-  MA -.-> EXT
-```
-| Capa | Responsabilidad |
-|---|---|
-| **Frontend** | Exportación estática de Next.js, incrustada mediante `go:embed`; visualiza tareas, activos, grafo de exploración, mapa de cobertura y diálogo con supervisión humana |
-| **Servidor** | Enrutamiento con `net/http`, autenticación JWT y SSE; `Manager` alberga el ciclo de vida de tareas, motor y almacén de base de datos |
-| **Motor** | `plannerLoop` por tarea + N goroutines de trabajadores; recuperación de intenciones, tiempo de espera, pausa y vaciado |
-| **Agente** | Goals / Planner / Worker / MainAgent; `ToolSet` expone el grafo dual a las herramientas del LLM |
-| **BD** | Grafo dual persistido en Postgres; esquema reconstruido de forma idempotente en cada inicio |
-| **Soporte** | Proxy MITM, puerta de aprobación, enriquecimiento asincrónico, MCP/skills/memory/report |
-
-### Arquitectura de grafo dual
-- **Grafo de activos** (compartido globalmente): Los nodos representan `root_domain / subdomain / ip / service / app / endpoint`, agrupados por empresa. Las relaciones padre-hijo y las claves de deduplicación se calculan automáticamente.
-- **Grafo de exploración** (por tarea): Los nodos representan `goal / intent / fact / finding / hint`; las aristas (`spawns`, `derived_from`, `yields`, `proves`) forman una cadena de procedencia.
-- **Anclajes** conectan los nodos de exploración con activos específicos, permitiendo consultas tanto hacia delante (qué activos se están probando) como hacia atrás (qué intenciones o hechos están relacionados con un activo). Esto permite visualizar la cobertura de activos y la integridad de las pruebas.
-
----
-
-## Comunidad
-
-Escanea el código QR para seguir la cuenta pública de WeChat **SecSentry**; envía un mensaje privado para unirte al grupo.
-
-![WeChat SecSentry](screenshots/wx.png)
-
----
-
-## Referencias
-
-https://github.com/oritera/Cairn
-
----
-
-## Licencia y aviso legal
-
-### Licencia de código abierto
-
-Este proyecto está licenciado bajo la **GNU Affero General Public License v3.0 (AGPL‑3.0)**. Consulta el archivo `LICENSE` situado en la raíz del repositorio para conocer los términos completos. Las obras derivadas también deben ser de código abierto según la licencia AGPL‑3.0 y, si proporcionas el software como servicio de red, debes poner todo el código fuente a disposición de los usuarios.
-
-> **Importante**: La licencia no restringe el propósito de uso. Los siguientes límites de uso y el aviso legal son condiciones adicionales del autor que debes cumplir.
-
-### Usos permitidos
-- Leer, estudiar e investigar el código fuente.
-- Ejecutarlo localmente en un entorno aislado para realizar comprobaciones técnicas.
-- Aprendizaje personal, investigación académiva, revisión de código y fines no maliciosos.
-
-### Acciones prohibidas
-- Escanear, sondear, explotar o atacar cualquier sistema o sitio web en línea (autorizado o no).
-- Usar esta herramienta para pruebas de penetración reales, operaciones de red team o entornos de producción.
-- Actividades ilegales como la intrusión no autorizada, el robo de datos, el ransomware, la denegación de servicio o cualquier conducta maliciosa.
-- Vulnerar las leyes o normativas aplicables de tu jurisdicción.
-
-### Responsabilidad de cumplimiento
-Debes cumplir todas las leyes locales relativas a ciberseguridad, protección de datos y delitos informáticos. El autor y los colaboradores no se responsabilizan de los daños, pérdidas de datos, daños al sistema ni consecuencias legales derivados del uso de esta herramienta.
-
-### Aviso legal
-El proyecto se proporciona **TAL CUAL**, sin garantías expresas ni implícitas de ningún tipo. Los autores y colaboradores no serán responsables de pérdidas directas ni indirectas, pérdida de datos, daños al sistema o litigios derivados de cualquier uso de la herramienta, tanto si es adecuado como si no lo es.
+ARTEX se distribuye bajo **AGPL-3.0**. Es un trabajo derivado de [BaaRai/ARTEX](https://github.com/BaaRai/ARTEX) (Copyright © Autumn-27, BaaRai y los colaboradores de ARTEX), también AGPL-3.0. Si ejecutas una versión modificada como servicio en red, la sección 13 de la AGPL te obliga a ofrecer su código fuente a los usuarios.

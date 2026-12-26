@@ -18,6 +18,7 @@ import (
 
 	"github.com/Autumn-27/artex/agent"
 	"github.com/Autumn-27/artex/config"
+	"github.com/Autumn-27/artex/mcpserver"
 	"github.com/Autumn-27/artex/selfupdate"
 	"github.com/Autumn-27/artex/server"
 )
@@ -51,6 +52,12 @@ func main() {
 }
 
 func run() int {
+	// Subcomando serve-mcp: ARTEX como servidor MCP para Claude Code (sin API key).
+	// Debe detectarse antes del flag.Parse() del modo por defecto.
+	if len(os.Args) > 1 && os.Args[1] == "serve-mcp" {
+		return runServeMCP(os.Args[2:])
+	}
+
 	var (
 		addr    = flag.String("addr", ":8787", "HTTP listen address")
 		dataDir = flag.String("data", filepath.Join(config.BaseDir(), "data"), "data directory for SQLite stores (default: data/ next to the executable)")
@@ -157,4 +164,45 @@ func shutdownContext(signalCtx context.Context) (context.Context, context.Cancel
 		}
 	}()
 	return ctx, shutdown
+}
+
+// runServeMCP ejecuta ARTEX como servidor MCP. En este modo ARTEX no llama a
+// ningún LLM: el agente es Claude Code (iniciado con tu suscripción vía
+// `claude auth login`), que conduce el engagement invocando las herramientas MCP.
+func runServeMCP(args []string) int {
+	fs := flag.NewFlagSet("serve-mcp", flag.ExitOnError)
+	var (
+		stdio    = fs.Bool("stdio", false, "transporte stdio (lo lanza Claude Code)")
+		httpAddr = fs.String("http", "", "dirección HTTP, p. ej. 127.0.0.1:8789 (vacío = sin HTTP)")
+		httpPath = fs.String("http-path", "/mcp", "ruta del endpoint HTTP")
+		token    = fs.String("token", "", "Bearer exigido en el transporte HTTP (vacío = sin auth)")
+		pg       = fs.String("pg", "", "DSN de PostgreSQL; si se indica, se exporta como ARTEX_PG_DSN")
+	)
+	_ = fs.Parse(args)
+
+	if *pg != "" {
+		_ = os.Setenv("ARTEX_PG_DSN", *pg)
+	}
+	// Por defecto, stdio (es como lo arranca Claude Code).
+	if !*stdio && *httpAddr == "" {
+		*stdio = true
+	}
+	// stdout es el canal del protocolo MCP: los logs van a stderr.
+	log.SetOutput(os.Stderr)
+
+	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	err := mcpserver.Run(sigCtx, mcpserver.Options{
+		Stdio:    *stdio,
+		HTTPAddr: *httpAddr,
+		HTTPPath: *httpPath,
+		Bearer:   *token,
+		Version:  version,
+	})
+	if err != nil && err != context.Canceled {
+		log.Printf("[mcp] %v", err)
+		return 1
+	}
+	return 0
 }
