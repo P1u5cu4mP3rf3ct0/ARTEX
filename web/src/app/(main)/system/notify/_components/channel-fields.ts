@@ -11,6 +11,7 @@ export const KIND_LABEL: Record<string, string> = {
   webhook: "Generic Webhook",
   telegram: "Telegram",
   email: "Email",
+  splunk: "Splunk (HEC)",
 };
 
 // 各渠道的配置字段定义。
@@ -111,6 +112,14 @@ export const CHANNEL_FIELDS: Record<string, FieldDef[]> = {
     { key: "from", label: "Sender", kind: "text", placeholder: "artex@example.com" },
     { key: "to", label: "Recipient", kind: "list", help: "Separate multiple addresses with commas" },
     { key: "tls", label: "Implicit TLS", kind: "switch", help: "465 Port open; keep 587 closed (auto) STARTTLS)" },
+  ],
+  splunk: [
+    { key: "url", label: "HEC URL", kind: "text", placeholder: "https://splunk.example.com:8088/services/collector" },
+    { key: "token", label: "HEC Token", kind: "password" },
+    { key: "index", label: "Index", kind: "text", placeholder: "security", help: "Optional. Target index in Splunk." },
+    { key: "sourcetype", label: "Sourcetype", kind: "text", placeholder: "artex:finding", help: "Optional. Default: artex:finding." },
+    { key: "source", label: "Source", kind: "text", placeholder: "artex", help: "Optional. Default: artex." },
+    { key: "host", label: "Host", kind: "text", placeholder: "artex", help: "Optional. Default: artex." },
   ],
 };
 
