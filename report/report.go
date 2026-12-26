@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Autumn-27/artex/db"
+	"github.com/Autumn-27/artex/redact"
 )
 
 // Input bundles what the report needs.
@@ -40,7 +41,9 @@ func parseFinding(n *db.Node) findingView {
 		} `json:"evidence"`
 	}
 	_ = json.Unmarshal(n.Payload, &p)
-	return findingView{p.VulnClass, p.Name, p.Severity, p.Summary, p.Evidence.PoC}
+	// Enmascara secretos (tokens, contraseñas, claves) antes de que el hallazgo
+	// llegue a cualquier informe exportable.
+	return findingView{p.VulnClass, p.Name, p.Severity, redact.Scrub(p.Summary), redact.Scrub(p.Evidence.PoC)}
 }
 
 var sevRank = map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3, "": 4}
