@@ -221,6 +221,26 @@ func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool) {
 			log.Printf("[tools] seed %s 失败: %v", s.Key, err)
 		}
 	}
+	// One-time i18n refresh: SeedTool is first-insert-only, so DBs seeded before the
+	// tool descriptions were translated still hold the Chinese text. Refresh each
+	// system tool's description+schema to the (now English) code default, but only
+	// for rows whose description is still Chinese — a user's own edit/translation is
+	// left untouched. Gated so it runs once.
+	if v, _, _ := pg.GetSetting("tool_desc_en_v1"); v != "done" {
+		for _, s := range agent.BuiltinToolSeeds() {
+			schema, _ := json.Marshal(s.Schema)
+			if err := pg.RefreshToolDescIfChinese(s.Key, s.Desc, schema); err != nil {
+				log.Printf("[tools] i18n refresh %s failed: %v", s.Key, err)
+			}
+		}
+		for _, tt := range traffic.SeedToolMetas() {
+			schema, _ := json.Marshal(tt.InputSchema())
+			if err := pg.RefreshToolDescIfChinese(tt.Name(), tt.Description(), schema); err != nil {
+				log.Printf("[tools] i18n refresh %s failed: %v", tt.Name(), err)
+			}
+		}
+		_ = pg.SetSetting("tool_desc_en_v1", "done")
+	}
 	// Seed the traffic host tools so they're bindable per-agent like built-ins.
 	// Default binding = worker (preserves prior behavior). Their runtime availability
 	// is still gated by the global capture switch (hostTools() returns them only when

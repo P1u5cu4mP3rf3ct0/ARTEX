@@ -104,6 +104,21 @@ func (d *DB) RefreshToolDefaults(key, desc string, schema json.RawMessage) error
 	return err
 }
 
+// RefreshToolDescIfChinese updates a system tool's description + schema to the
+// code defaults ONLY when the stored description still contains CJK characters —
+// i.e. it was seeded before the i18n pass and the user hasn't translated/edited
+// it. Agent binding and enabled flag are preserved. Used by a one-time migration
+// so existing DBs pick up the English tool descriptions without clobbering any
+// row the user has already customized. The `[一-龥]` range matches common CJK.
+func (d *DB) RefreshToolDescIfChinese(key, desc string, schema json.RawMessage) error {
+	if len(schema) == 0 {
+		schema = json.RawMessage("{}")
+	}
+	_, err := d.Exec(`UPDATE tools SET description=$2, schema=$3, updated_at=now()
+		WHERE key=$1 AND system AND description ~ '[一-龥]'`, key, desc, schema)
+	return err
+}
+
 func scanTool(rows interface{ Scan(...any) error }) (*Tool, error) {
 	var t Tool
 	var agents []byte
