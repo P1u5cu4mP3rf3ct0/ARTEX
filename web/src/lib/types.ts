@@ -913,6 +913,8 @@ export interface Settings {
   agent_traffic_binding: boolean; // Agent 自动绑定流量证据，默认关闭；不影响人工绑定
   // Traffic retention window in days. 0 (or absent) = keep forever; >0 auto-purges captured traffic older than N days (hourly background job).
   traffic_retention_days?: number;
+  // Optional per-engagement egress allowlist (one entry per line: domain/IP/CIDR). Empty = off.
+  egress_allowlist?: string;
   llm_record: boolean; // LLM 录制开关（默认关）；关闭时不记录任何 LLM 调用
   // Web search. brave_key_set / tavily_key_set reflect whether a key is stored
   // (the values are never returned). On PUT, send the corresponding field to set/clear.

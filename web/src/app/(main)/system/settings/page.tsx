@@ -2,12 +2,13 @@
 
 import * as React from "react";
 
-import { CpuIcon, FlaskConicalIcon, KeyboardIcon, RadioTowerIcon, SearchIcon, ShieldAlertIcon, TimerIcon } from "lucide-react";
+import { CpuIcon, FlaskConicalIcon, KeyboardIcon, RadioTowerIcon, SearchIcon, ShieldAlertIcon, ShieldBanIcon, TimerIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -41,6 +42,9 @@ export default function SystemSettingsPage() {
   // Traffic retention window in days (0 = keep forever). Hourly background job purges older captures.
   const [retentionDays, setRetentionDays] = React.useState("0");
   const [savingRetention, setSavingRetention] = React.useState(false);
+  // Optional egress allowlist (one entry per line: domain/IP/CIDR). Empty = off.
+  const [egress, setEgress] = React.useState("");
+  const [savingEgress, setSavingEgress] = React.useState(false);
   // 操作约束注入范围(默认都开)。
   const [injectPlanner, setInjectPlanner] = React.useState(true);
   const [injectWorker, setInjectWorker] = React.useState(true);
@@ -64,6 +68,7 @@ export default function SystemSettingsPage() {
     setInjectWorker(s.constraints_inject_worker !== false);
     setNoaCompaction(!!s.noa_compaction);
     setRetentionDays(String(s.traffic_retention_days ?? 0));
+    setEgress(s.egress_allowlist ?? "");
   }, []);
 
   const saveWorkers = () => {
@@ -81,6 +86,18 @@ export default function SystemSettingsPage() {
       })
       .catch((e) => toast.error("Save failed: " + (e as Error).message))
       .finally(() => setSavingWorkers(false));
+  };
+
+  const saveEgress = () => {
+    setSavingEgress(true);
+    api
+      .setSettings({ egress_allowlist: egress })
+      .then((s) => {
+        apply(s);
+        toast.success(egress.trim() ? "Egress allowlist saved: out-of-scope requests will be blocked at the proxy" : "Egress allowlist cleared (no out-of-scope blocking)");
+      })
+      .catch((e) => toast.error("Save failed: " + (e as Error).message))
+      .finally(() => setSavingEgress(false));
   };
 
   const saveRetention = () => {
@@ -370,6 +387,36 @@ export default function SystemSettingsPage() {
               />
               <span className="text-sm text-muted-foreground">days</span>
               <Button onClick={saveRetention} disabled={!loaded || savingRetention}>
+                Save
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="mb-4 break-inside-avoid md:mb-6">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <ShieldBanIcon className="size-4" />
+              Egress scope · Out-of-scope block
+            </CardTitle>
+            <CardDescription>
+              Keeps the agent inside the authorized scope: any HTTP/HTTPS request through the recording proxy to a host that is not on this list is refused with a 403, before it reaches the
+              target. One entry per line — a domain (<code>target.example</code>, which also covers its subdomains), an IP, or a CIDR (<code>10.0.0.0/24</code>). Global asset-interception rules
+              still block on top of this.
+              <br />
+              <b>Empty = off (every host allowed, as before).</b> Applies to proxied traffic only; raw-socket tools such as nmap bypass the proxy and need OS-level egress filtering.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            <Textarea
+              className="min-h-28 font-mono text-sm"
+              placeholder={"target.example\n10.0.0.0/24"}
+              value={egress}
+              disabled={!loaded || savingEgress}
+              onChange={(e) => setEgress(e.target.value)}
+            />
+            <div>
+              <Button onClick={saveEgress} disabled={!loaded || savingEgress}>
                 Save
               </Button>
             </div>

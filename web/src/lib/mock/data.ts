@@ -3327,6 +3327,7 @@ export const settings: Settings = {
   traffic_capture: true,
   agent_traffic_binding: false,
   traffic_retention_days: 0,
+  egress_allowlist: "",
   llm_record: false,
   web_search_enabled: true,
   web_search_backend: "ddgs",

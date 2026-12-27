@@ -170,6 +170,9 @@ type Traffic struct {
 	// transparent-passthrough paths honor it (go-mitmproxy's getUpstreamConn),
 	// so no host escapes it. Hot-swappable at runtime via SetUpstreamProxy.
 	upstream atomic.Pointer[url.URL]
+	// egress is the optional out-of-scope request policy enforced on every
+	// intercepted request (nil = allow all). Set by the server via SetEgressPolicy.
+	egress atomic.Pointer[egressFn]
 }
 
 // Open initializes the traffic tree, blob store and SQLite index under dir.
@@ -400,6 +403,15 @@ func (s *sink) Response(f *mproxy.Flow) {
 // the failure looks proxy/protocol-caused (h2 quirks, HEAD-with-body, protocol
 // errors) — not a plain target-unreachable error — we flag the host for
 // transparent passthrough so future requests to it succeed instead of dying.
+// Requestheaders runs before the request is forwarded. It enforces the egress
+// policy: an out-of-scope request is answered with a 403 here and never reaches
+// the target (go-mitmproxy short-circuits the flow when an addon sets a response).
+func (s *sink) Requestheaders(f *mproxy.Flow) {
+	if resp := s.t.egressBlock(f); resp != nil {
+		f.Response = resp
+	}
+}
+
 func (s *sink) RequestError(f *mproxy.Flow, err error) { s.t.maybePassthrough(f, err) }
 
 // maybePassthrough marks a host to be tunneled transparently on the next
@@ -428,6 +440,12 @@ func proxyCausedErr(err error) bool {
 		}
 	}
 	return false
+}
+
+// egressLog records one blocked out-of-scope request. Host only, never the full
+// URL, whose path and query can carry secrets.
+func egressLog(host, reason string) {
+	log.Printf("[traffic] egress blocked %s: %s", host, reason)
 }
 
 // record persists one exchange entirely in SQLite: metadata, bodies and the

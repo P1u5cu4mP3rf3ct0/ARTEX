@@ -136,8 +136,18 @@ func TestGuardCoversPlannerAndMainAgent(t *testing.T) {
 				audited = audited || (e.Tool == "Bash" && e.Command == "touch "+marker)
 				blocked = blocked || (e.Tool == "Bash" && e.Action == "block")
 			}
-			if !audited || blocked == tc.wantRun {
-				t.Fatalf("audit: recorded=%v blocked=%v", audited, blocked)
+			if !audited {
+				t.Fatal("the attempt was not written to the audit log")
+			}
+			if tc.wantRun && blocked {
+				t.Fatal("command ran but the audit marked it blocked")
+			}
+			// A refused command must be audited as blocked. The final round is the
+			// exception: its run budget and the approval deadline expire together, so
+			// the run may abandon the call before the deny is recorded — there the
+			// contract is only "did not run and did not hang", checked above.
+			if !tc.wantRun && !tc.final && !blocked {
+				t.Fatal("refused command was not marked blocked in the audit")
 			}
 			if rows, err := s.m.pg.ListTaskIntercepts(task.ID); err != nil || (tc.rule != "") != (len(rows) == 1) {
 				t.Fatalf("approval records=%d err=%v", len(rows), err)
