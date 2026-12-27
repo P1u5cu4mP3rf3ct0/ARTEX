@@ -10,6 +10,7 @@ import { toast } from "sonner";
 
 import { CopyButton } from "@/components/copy-button";
 import { FindingRetestPanel } from "@/components/finding-retest-panel";
+import { FindingDetectionPanel } from "@/components/finding-detection-panel";
 import { FindingTrafficPanel } from "@/components/finding-traffic-panel";
 import { Markdown } from "@/components/markdown";
 import { StatusBadge } from "@/components/status-badge";
@@ -193,6 +194,12 @@ function FindingDetailInner() {
                 contextTask={contextTaskId || undefined}
                 readOnly={finding.inherited}
                 onChanged={load}
+              />
+              <FindingDetectionPanel
+                key={`det-${id}`}
+                findingId={Number(id)}
+                initial={finding.detections}
+                readOnly={finding.inherited}
               />
               {/* 证据下方：详细报告(Markdown 渲染) */}
               <Card>

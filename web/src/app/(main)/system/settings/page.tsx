@@ -16,6 +16,7 @@ import { api } from "@/lib/api";
 import { CHAT_SEND_MODE_OPTIONS, type ChatSendMode, setChatSendMode, useChatSendMode } from "@/lib/chat-send-mode";
 import type { Settings } from "@/lib/types";
 
+import { SIEMCard } from "./_components/siem-card";
 import { UpdateCard } from "./_components/update-card";
 
 export default function SystemSettingsPage() {
@@ -304,6 +305,7 @@ export default function SystemSettingsPage() {
           Multiple columns auto-balance by content height; spacing uses margin-bottom instead of gap
           column-gap Manage column spacing only; row spacing set by child elements. */}
       <div className="columns-1 gap-4 md:gap-6 lg:columns-2">
+        <SIEMCard />
         <UpdateCard />
 
         <Card className="mb-4 break-inside-avoid md:mb-6">

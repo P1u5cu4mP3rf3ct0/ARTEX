@@ -319,10 +319,11 @@ type FindingDTO struct {
 	Evidence  string `json:"evidence"`
 	Report    string `json:"report,omitempty"` // 详细报告(Markdown);仅详情接口返回,列表为空
 
-	CVSSVector string   `json:"cvss_vector,omitempty"`
-	CVSSScore  float64  `json:"cvss_score,omitempty"`
-	CWE        string   `json:"cwe,omitempty"`
-	ATTACK     []string `json:"attack,omitempty"`
+	CVSSVector string                `json:"cvss_vector,omitempty"`
+	CVSSScore  float64               `json:"cvss_score,omitempty"`
+	CWE        string                `json:"cwe,omitempty"`
+	ATTACK     []string              `json:"attack,omitempty"`
+	Detections []db.FindingDetection `json:"detections,omitempty"` // blue-team visibility (detail only)
 
 	IntentID        string            `json:"intent_id,omitempty"`
 	ParamID         string            `json:"param_id,omitempty"`

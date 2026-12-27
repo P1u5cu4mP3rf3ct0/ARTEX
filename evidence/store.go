@@ -417,3 +417,16 @@ func (s *Store) RunGC(ctx context.Context) {
 		}
 	}
 }
+
+// RecordDetection stores one blue-team detection result for a finding, filling
+// latency from the finding's creation time when a detection time is given. It is
+// the write path the agent's record_detection tool and the SIEM auto-check share.
+func (s *Store) RecordDetection(ctx context.Context, fd db.FindingDetection) (int64, error) {
+	if fd.DetectedAt != nil && fd.LatencyMs == nil {
+		if created, ok, err := s.DB.FindingCreatedAt(fd.FindingID); err == nil && ok {
+			ms := fd.DetectedAt.Sub(created).Milliseconds()
+			fd.LatencyMs = &ms
+		}
+	}
+	return s.DB.AddFindingDetection(fd)
+}

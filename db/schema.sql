@@ -1412,3 +1412,20 @@ CREATE TABLE IF NOT EXISTS audit_log (
     UNIQUE (scope, seq)
 );
 CREATE INDEX IF NOT EXISTS idx_audit_log_scope ON audit_log(scope, seq);
+
+-- §S Purple team: 每个 finding(进攻方发现)上记录蓝方(SIEM)可见性的判定——
+-- detected 告警/notable / logged 有原始日志但无告警 / not_detected 无任何记录 /
+-- inconclusive 无法判定(无 SIEM 或查询失败)。latency_ms = 最早命中与发现时间差。
+CREATE TABLE IF NOT EXISTS finding_detections (
+    id          BIGSERIAL PRIMARY KEY,
+    finding_id  BIGINT NOT NULL REFERENCES findings(id) ON DELETE CASCADE,
+    status      TEXT NOT NULL CHECK (status IN ('detected','logged','not_detected','inconclusive')),
+    source      TEXT NOT NULL DEFAULT '',
+    detected_at TIMESTAMPTZ,
+    latency_ms  BIGINT,
+    query       TEXT NOT NULL DEFAULT '',
+    sigma       TEXT NOT NULL DEFAULT '',
+    note        TEXT NOT NULL DEFAULT '',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_finding_detections ON finding_detections(finding_id, id DESC);

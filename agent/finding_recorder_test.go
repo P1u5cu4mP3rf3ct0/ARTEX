@@ -18,6 +18,10 @@ func (failingFindingRecorder) Record(context.Context, db.RecordFindingInput, []d
 	return nil, errors.New("fixture persistence failed")
 }
 
+func (failingFindingRecorder) RecordDetection(context.Context, db.FindingDetection) (int64, error) {
+	return 0, errors.New("fixture persistence failed")
+}
+
 func TestReportFindingOptionalTrafficWithoutCapture(t *testing.T) {
 	d := testDB(t)
 	defer d.Close()

@@ -784,6 +784,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/exploration/findings/{id}", s.getFinding)
 	mux.HandleFunc("GET /api/exploration/findings/{id}/lineage", s.findingLineage)
 	mux.HandleFunc("POST /api/exploration/findings/{id}/deepen", s.deepenFinding)
+	mux.HandleFunc("POST /api/exploration/findings/{id}/detection", s.recordFindingDetection)
+	mux.HandleFunc("GET /api/purple/coverage", s.purpleCoverage)
+	mux.HandleFunc("GET /api/exploration/findings/{id}/detections", s.listFindingDetections)
+	mux.HandleFunc("POST /api/exploration/findings/{id}/detection/check", s.checkFindingDetection)
+	mux.HandleFunc("GET /api/purple/siem", s.getSIEMConfig)
+	mux.HandleFunc("PUT /api/purple/siem", s.putSIEMConfig)
 	mux.HandleFunc("GET /api/exploration/findings/{id}/retests", s.listFindingRetests)
 	mux.HandleFunc("GET /api/exploration/findings/retests/active", s.listActiveFindingRetests)
 	mux.HandleFunc("POST /api/exploration/findings/{id}/retests", s.startFindingRetest)
@@ -2096,6 +2102,7 @@ func (s *Server) getFinding(w http.ResponseWriter, r *http.Request) {
 	}
 	assets := s.resolveAssetIDs(f.AssetIDs)
 	dto := findingFromDB(f, assets)
+	dto.Detections, _ = s.m.pg.ListFindingDetections(id)
 	if contextTaskID := strings.TrimSpace(r.URL.Query().Get("context_task")); contextTaskID != "" {
 		contextTask := s.m.ResolveTask(contextTaskID)
 		if contextTask == nil {

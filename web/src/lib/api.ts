@@ -104,6 +104,9 @@ import type {
   UsageStats,
   WorkspaceFile,
   WorkspaceListing,
+  FindingDetection,
+  PurpleCoverage,
+  SIEMConfig,
 } from "@/lib/types";
 
 function getToken(): string | null {
@@ -677,6 +680,17 @@ export const api = {
   },
   // 漏洞链路:该漏洞节点回溯到任务初始节点的子图(节点 + 关系)。
   findingLineage: (id: string) => get<{ nodes: TaskNode[]; edges: Edge[] }>(`/exploration/findings/${id}/lineage`),
+
+  // Purple team: detection coverage.
+  findingDetections: (id: number) => get<FindingDetection[]>(`/exploration/findings/${id}/detections`),
+  recordFindingDetection: (id: number, body: { status: string; source?: string; note?: string; query?: string; sigma?: string }) =>
+    post<{ id: number }>(`/exploration/findings/${id}/detection`, body),
+  checkFindingDetection: (id: number) =>
+    post<{ id: number; status: string; note?: string }>(`/exploration/findings/${id}/detection/check`),
+  purpleCoverage: (taskId?: string) =>
+    get<PurpleCoverage>(`/purple/coverage${taskId ? `?task=${encodeURIComponent(taskId)}` : ""}`),
+  getSIEMConfig: () => get<SIEMConfig>("/purple/siem"),
+  putSIEMConfig: (cfg: Partial<SIEMConfig> & { token?: string }) => put<SIEMConfig>("/purple/siem", cfg),
   setFindingStatus: (id: string, status: FindingStatus) => patch<Finding>(`/exploration/findings/${id}`, { status }),
   setFindingSeverity: (id: string, severity: Severity) => patch<Finding>(`/exploration/findings/${id}`, { severity }),
   // 一次保存漏洞的名称/类别/严重等级(发现列表行内编辑用),只传出现的字段。

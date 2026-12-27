@@ -10,6 +10,7 @@ import (
 // evidence bodies themselves. Its implementation owns the atomic write.
 type FindingRecorder interface {
 	Record(context.Context, db.RecordFindingInput, []db.TrafficRef) (*db.RecordedFinding, error)
+	RecordDetection(context.Context, db.FindingDetection) (int64, error)
 }
 
 // Tool-use guidance is appended without replacing the user's editable prompt.

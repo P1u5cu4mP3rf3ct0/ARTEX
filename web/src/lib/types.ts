@@ -506,6 +506,7 @@ export interface Finding {
   cvss_score?: number;
   cwe?: string;
   attack?: string[];
+  detections?: FindingDetection[];
   intent_id?: string;
   param_id?: string;
   task_id?: string;
@@ -1617,4 +1618,43 @@ export interface InterceptExecution {
   session: string;
   seq: number;
   items: Activity[];
+}
+
+export interface FindingDetection {
+  id: number;
+  finding_id: number;
+  status: "detected" | "logged" | "not_detected" | "inconclusive";
+  source: string;
+  detected_at?: string | null;
+  latency_ms?: number | null;
+  query?: string;
+  sigma?: string;
+  note?: string;
+  created_at?: string;
+}
+
+export interface TechniqueCoverage {
+  technique: string;
+  total: number;
+  detected: number;
+  logged: number;
+  not_detected: number;
+  inconclusive: number;
+}
+
+export interface PurpleCoverage {
+  total_findings: number;
+  by_status: Record<string, number>;
+  techniques: TechniqueCoverage[];
+}
+
+export interface SIEMConfig {
+  kind?: string;
+  url?: string;
+  insecure?: boolean;
+  alert_search?: string;
+  event_search?: string;
+  lookback_min?: number;
+  window_min?: number;
+  token_set?: boolean;
 }

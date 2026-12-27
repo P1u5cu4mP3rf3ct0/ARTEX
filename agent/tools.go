@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Autumn-27/artex/db"
 	acperm "github.com/Autumn-27/norma/permission"
@@ -1216,6 +1217,56 @@ func (t *ToolSet) goalMet() actool.CoreTool {
 
 // --- worker write tools ---
 
+// recordDetection is the purple-team loop: after a finding is confirmed, the agent
+// records whether the blue team (a SIEM) saw the activity behind it. It needs no
+// external infrastructure — the agent states its assessment — and an optional
+// Sigma rule and query make the result actionable for the defenders.
+func (t *ToolSet) recordDetection() actool.CoreTool {
+	return writeTool("record_detection", "Purple team: record whether the blue team (SIEM/EDR) detected the activity behind an already-reported finding. Call it after report_finding, using the standalone finding_id it returned. status: detected = an alert/notable fired; logged = raw events exist but no alert; not_detected = nothing in the SIEM; inconclusive = could not check. Optionally give a Sigma rule and the query/log source so defenders can close the gap.", obj(map[string]any{
+		"finding_id":  idp("Standalone finding record ID (the finding_id report_finding returned), not the exploration-node id"),
+		"status":      map[string]any{"type": "string", "enum": []string{"detected", "logged", "not_detected", "inconclusive"}},
+		"detected_at": str("Optional RFC3339 time of the first alert/log event; used to compute detection latency from the finding time"),
+		"query":       str("Optional SIEM query / log source checked, e.g. an SPL search"),
+		"sigma":       str("Optional suggested detection rule in Sigma YAML, when the activity was not detected or detection should be improved"),
+		"note":        str("Optional short note on what was or wasn't visible to the defenders"),
+	}, "finding_id", "status"), func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
+		var a struct {
+			FindingID  json.RawMessage `json:"finding_id"`
+			Status     string          `json:"status"`
+			DetectedAt string          `json:"detected_at"`
+			Query      string          `json:"query"`
+			Sigma      string          `json:"sigma"`
+			Note       string          `json:"note"`
+		}
+		if err := json.Unmarshal(in, &a); err != nil {
+			return actool.Errorf(err.Error()), nil
+		}
+		fid := pid(a.FindingID)
+		if fid <= 0 {
+			return actool.Errorf("finding_id must be the standalone finding record ID returned by report_finding"), nil
+		}
+		if !db.ValidDetectionStatus(a.Status) {
+			return actool.Errorf("status must be one of: detected | logged | not_detected | inconclusive"), nil
+		}
+		if t.findingRecorder == nil {
+			return actool.Errorf("record_detection is unavailable without a finding store (platform conversation); run it inside a task"), nil
+		}
+		fd := db.FindingDetection{FindingID: fid, Status: a.Status, Source: "agent", Query: a.Query, Sigma: a.Sigma, Note: a.Note}
+		if ts := strings.TrimSpace(a.DetectedAt); ts != "" {
+			if when, err := time.Parse(time.RFC3339, ts); err == nil {
+				fd.DetectedAt = &when
+			} else {
+				return actool.Errorf("detected_at must be RFC3339, e.g. 2026-01-02T15:04:05Z"), nil
+			}
+		}
+		id, err := t.findingRecorder.RecordDetection(ctx, fd)
+		if err != nil {
+			return actool.Errorf(err.Error()), nil
+		}
+		return actool.Text(fmt.Sprintf("detection recorded: %d (finding %d, %s)", id, fid, a.Status)), nil
+	})
+}
+
 func (t *ToolSet) addFinding() actool.CoreTool {
 	return writeTool("report_finding", "Record a confirmed finding; use evidence to provide verifiable proof such as command output or logs. In task context, pass the current intent_id. The returned finding_id is the standalone finding record ID; finding_node_id is the exploration-node ID (the first line keeps that node number).", obj(map[string]any{
 		"vulnclass": str("Vulnerability class"), "name": str("Vulnerability name"), "severity": str("critical|high|medium|low"), "summary": str("Finding summary"),
@@ -2044,7 +2095,7 @@ func (t *ToolSet) PlannerTools() []actool.CoreTool {
 		t.getWorkerOutput(), t.getWorkerTrace(), t.searchAllWorkerTraces(), t.listGoals(), t.addIntent(), t.proveGoal(), t.goalMet(),
 		t.killWorkTool(), t.steerWorkTool(),
 		// report_finding：规划态势研判时若自身已确证漏洞，可直接登记（与 worker 同工具）。
-		t.addFinding(),
+		t.addFinding(), t.recordDetection(),
 		// list_companies：查看企业列表 + scope + 资产数（拿 company_id / 理解归属范围）。
 		t.listCompanies(),
 		// list_assets：规划时按 DSL 检索全资产库（配合 list_untested_assets 的"范围内未测"视角，
