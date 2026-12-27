@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/Autumn-27/artex/secret"
 )
 
 // ---------- LLM profiles ----------
@@ -118,6 +120,7 @@ func (d *DB) ActiveProfile() (*LLMProfile, error) {
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
+	p.APIKey = secret.Dec(p.APIKey)
 	return &p, err
 }
 
@@ -129,6 +132,7 @@ func (d *DB) ProfileByID(id int64) (*LLMProfile, error) {
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
+	p.APIKey = secret.Dec(p.APIKey)
 	return &p, err
 }
 
@@ -151,6 +155,7 @@ ORDER BY is_default DESC, priority DESC, id ASC`)
 		if err := scanProfile(rows, &p.APIKey, &p); err != nil {
 			return nil, err
 		}
+		p.APIKey = secret.Dec(p.APIKey)
 		out = append(out, &p)
 	}
 	return out, rows.Err()
@@ -163,11 +168,12 @@ func (d *DB) SaveProfile(p *LLMProfile) (int64, error) {
 		hint = "…" + p.APIKey[len(p.APIKey)-4:]
 	}
 	r := p.Retry.Clamped()
+	encKey := secret.Enc(p.APIKey) // encrypt API key at rest; hint above stays plaintext
 	if p.ID == 0 {
 		var id int64
 		err := d.QueryRow(`INSERT INTO llm_profiles(name,format,base_url,proxy,model,api_key,api_key_hint,rate_per_second,rate_per_minute,context_window_k,reasoning_effort,priority,pool_exclude,thinking_type,streaming,max_tokens,max_tokens_field,session_header_key,retry_connect_attempts,retry_connect_interval_ms,retry_empty_attempts,retry_empty_interval_ms,retry_stream_attempts,retry_stream_interval_ms)
 VALUES ($1,$2,NULLIF($3,''),NULLIF($4,''),$5,NULLIF($6,''),NULLIF($7,''),$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24) RETURNING id`,
-			p.Name, p.Format, p.BaseURL, p.Proxy, p.Model, p.APIKey, hint, p.RatePerSecond, p.RatePerMinute, p.ContextWindowK, p.ReasoningEffort, p.Priority, p.PoolExclude, p.ThinkingType, p.Streaming, p.MaxTokens, p.MaxTokensField, p.SessionHeaderKey,
+			p.Name, p.Format, p.BaseURL, p.Proxy, p.Model, encKey, hint, p.RatePerSecond, p.RatePerMinute, p.ContextWindowK, p.ReasoningEffort, p.Priority, p.PoolExclude, p.ThinkingType, p.Streaming, p.MaxTokens, p.MaxTokensField, p.SessionHeaderKey,
 			r.Connect.Attempts, r.Connect.IntervalMS, r.Empty.Attempts, r.Empty.IntervalMS, r.Stream.Attempts, r.Stream.IntervalMS).Scan(&id)
 		return id, err
 	}
@@ -178,7 +184,7 @@ VALUES ($1,$2,NULLIF($3,''),NULLIF($4,''),$5,NULLIF($6,''),NULLIF($7,''),$8,$9,$
 		return p.ID, err
 	}
 	_, err := d.Exec(`UPDATE llm_profiles SET name=$1,format=$2,base_url=NULLIF($3,''),proxy=NULLIF($4,''),model=$5,api_key=$6,api_key_hint=$7,rate_per_second=$8,rate_per_minute=$9,context_window_k=$10,reasoning_effort=$11,priority=$12,pool_exclude=$13,thinking_type=$14,streaming=$15,max_tokens=$16,max_tokens_field=$17,session_header_key=$18,retry_connect_attempts=$19,retry_connect_interval_ms=$20,retry_empty_attempts=$21,retry_empty_interval_ms=$22,retry_stream_attempts=$23,retry_stream_interval_ms=$24 WHERE id=$25`,
-		p.Name, p.Format, p.BaseURL, p.Proxy, p.Model, p.APIKey, hint, p.RatePerSecond, p.RatePerMinute, p.ContextWindowK, p.ReasoningEffort, p.Priority, p.PoolExclude, p.ThinkingType, p.Streaming, p.MaxTokens, p.MaxTokensField, p.SessionHeaderKey,
+		p.Name, p.Format, p.BaseURL, p.Proxy, p.Model, encKey, hint, p.RatePerSecond, p.RatePerMinute, p.ContextWindowK, p.ReasoningEffort, p.Priority, p.PoolExclude, p.ThinkingType, p.Streaming, p.MaxTokens, p.MaxTokensField, p.SessionHeaderKey,
 		r.Connect.Attempts, r.Connect.IntervalMS, r.Empty.Attempts, r.Empty.IntervalMS, r.Stream.Attempts, r.Stream.IntervalMS, p.ID)
 	return p.ID, err
 }
@@ -832,7 +838,7 @@ func (d *DB) ListMCP() ([]*MCPServer, error) {
 			rows.Close()
 			return nil, err
 		}
-		m.Args, m.Env = json.RawMessage(args), json.RawMessage(env)
+		m.Args, m.Env = json.RawMessage(args), json.RawMessage(secret.DecJSON(env))
 		out = append(out, &m)
 	}
 	if err := rows.Err(); err != nil {
@@ -915,6 +921,9 @@ func (d *DB) SaveMCP(m *MCPServer) (int64, error) {
 	}
 	if env == "" {
 		env = "{}"
+	}
+	if env != "{}" {
+		env = string(secret.EncJSON([]byte(env))) // encrypt MCP env (may hold secret vars) at rest
 	}
 	if m.ID == 0 {
 		var id int64
@@ -1084,4 +1093,87 @@ ON CONFLICT (agent_id,resource_kind,resource_id,mcp_tool_name) DO UPDATE SET ena
 	}
 	_, err := d.Exec(`DELETE FROM agent_visibility WHERE agent_id=$1 AND resource_kind=$2 AND resource_id=$3`, agentID, kind, resourceID)
 	return err
+}
+
+// EncryptExistingSecrets encrypts, in place, any plaintext secrets written by
+// builds from before at-rest encryption existed: llm_profiles.api_key (TEXT),
+// notification_channels.config and mcp_servers.env (JSONB). It is idempotent and
+// gated by a one-time setting, and a no-op when no encryption key is installed.
+// Values already encrypted (prefixed or {"_enc":...}-wrapped) are skipped.
+func (d *DB) EncryptExistingSecrets() error {
+	if v, _, _ := d.GetSetting("secrets_encrypted_v1"); v == "done" {
+		return nil
+	}
+	if !secret.Enabled() {
+		return nil // no key yet: leave values as-is, retry on a future boot
+	}
+	type kv struct {
+		id int64
+		v  string
+	}
+	collect := func(query string) ([]kv, error) {
+		rows, err := d.Query(query)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		var out []kv
+		for rows.Next() {
+			var it kv
+			if err := rows.Scan(&it.id, &it.v); err != nil {
+				return nil, err
+			}
+			out = append(out, it)
+		}
+		return out, rows.Err()
+	}
+
+	// llm_profiles.api_key (TEXT)
+	profs, err := collect(`SELECT id, COALESCE(api_key,'') FROM llm_profiles WHERE COALESCE(api_key,'') <> ''`)
+	if err != nil {
+		return err
+	}
+	for _, it := range profs {
+		if secret.IsEnc(it.v) {
+			continue
+		}
+		if _, err := d.Exec(`UPDATE llm_profiles SET api_key=$1 WHERE id=$2`, secret.Enc(it.v), it.id); err != nil {
+			return err
+		}
+	}
+
+	// notification_channels.config (JSONB)
+	chans, err := collect(`SELECT id, config::text FROM notification_channels`)
+	if err != nil {
+		return err
+	}
+	for _, it := range chans {
+		enc := string(secret.EncJSON([]byte(it.v)))
+		if enc == it.v {
+			continue // already wrapped or nothing to encrypt
+		}
+		if _, err := d.Exec(`UPDATE notification_channels SET config=$1 WHERE id=$2`, enc, it.id); err != nil {
+			return err
+		}
+	}
+
+	// mcp_servers.env (JSONB)
+	mcps, err := collect(`SELECT id, env::text FROM mcp_servers`)
+	if err != nil {
+		return err
+	}
+	for _, it := range mcps {
+		if it.v == "" || it.v == "{}" {
+			continue
+		}
+		enc := string(secret.EncJSON([]byte(it.v)))
+		if enc == it.v {
+			continue
+		}
+		if _, err := d.Exec(`UPDATE mcp_servers SET env=$1 WHERE id=$2`, enc, it.id); err != nil {
+			return err
+		}
+	}
+
+	return d.SetSetting("secrets_encrypted_v1", "done")
 }

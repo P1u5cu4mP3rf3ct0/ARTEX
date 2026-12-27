@@ -1118,6 +1118,38 @@ func (t *Traffic) DeleteAll() (deleted int64, reclaimed int64, err error) {
 	return deleted, before - t.indexBytes(), nil
 }
 
+// DeleteOlderThan removes every recorded exchange captured before cutoff — the
+// retention purge. It deletes the SQLite rows (index, bodies, full-text index and
+// blob references), garbage-collects now-unreferenced blobs, and runs an
+// incremental reclaim. Unlike DeleteHost/DeleteAll it does NOT touch the legacy
+// per-host directory trees: an age cut can split a host's captures, so removing a
+// whole host directory would wrongly take newer traffic with it. Evidence already
+// bound to a finding lives in the evidence store and is untouched. Returns the
+// number of exchanges deleted and how many bytes of index were reclaimed.
+func (t *Traffic) DeleteOlderThan(cutoff time.Time) (deleted int64, reclaimed int64, err error) {
+	t.wmu.Lock()
+	defer t.wmu.Unlock()
+	before := t.indexBytes()
+	tx, err := t.db.Begin()
+	if err != nil {
+		return 0, 0, err
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op once committed
+	if deleted, err = t.deleteWhere(tx, `ts < ?`, cutoff.Unix()); err != nil {
+		return 0, 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, 0, fmt.Errorf("commit traffic retention deletion: %w", err)
+	}
+	if deleted > 0 {
+		if err := t.gcBlobs(); err != nil {
+			return deleted, 0, err
+		}
+		t.reclaim()
+	}
+	return deleted, before - t.indexBytes(), nil
+}
+
 // allHostTrees lists every host directory left by the pre-SQLite layout. Unlike
 // hostTrees it does not go through the index, so it also finds directories whose
 // rows are already gone. Underscore-prefixed entries are the store's own
