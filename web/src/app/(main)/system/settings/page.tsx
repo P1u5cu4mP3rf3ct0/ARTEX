@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import { CpuIcon, FlaskConicalIcon, KeyboardIcon, RadioTowerIcon, SearchIcon, ShieldAlertIcon } from "lucide-react";
+import { CpuIcon, FlaskConicalIcon, KeyboardIcon, RadioTowerIcon, SearchIcon, ShieldAlertIcon, TimerIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -38,6 +38,9 @@ export default function SystemSettingsPage() {
   const [pyInterp, setPyInterp] = React.useState("");
   const [workers, setWorkers] = React.useState("3");
   const [savingWorkers, setSavingWorkers] = React.useState(false);
+  // Traffic retention window in days (0 = keep forever). Hourly background job purges older captures.
+  const [retentionDays, setRetentionDays] = React.useState("0");
+  const [savingRetention, setSavingRetention] = React.useState(false);
   // 操作约束注入范围(默认都开)。
   const [injectPlanner, setInjectPlanner] = React.useState(true);
   const [injectWorker, setInjectWorker] = React.useState(true);
@@ -60,6 +63,7 @@ export default function SystemSettingsPage() {
     setInjectPlanner(s.constraints_inject_planner !== false);
     setInjectWorker(s.constraints_inject_worker !== false);
     setNoaCompaction(!!s.noa_compaction);
+    setRetentionDays(String(s.traffic_retention_days ?? 0));
   }, []);
 
   const saveWorkers = () => {
@@ -77,6 +81,23 @@ export default function SystemSettingsPage() {
       })
       .catch((e) => toast.error("Save failed: " + (e as Error).message))
       .finally(() => setSavingWorkers(false));
+  };
+
+  const saveRetention = () => {
+    const n = Number(retentionDays);
+    if (!Number.isInteger(n) || n < 0) {
+      toast.error("Retention must be an integer of 0 or more days");
+      return;
+    }
+    setSavingRetention(true);
+    api
+      .setSettings({ traffic_retention_days: n })
+      .then((s) => {
+        apply(s);
+        toast.success(n > 0 ? `Captured traffic older than ${n} day(s) will be purged automatically` : "Traffic retention disabled (captures kept indefinitely)");
+      })
+      .catch((e) => toast.error("Save failed: " + (e as Error).message))
+      .finally(() => setSavingRetention(false));
   };
 
   const savePython = () => {
@@ -320,6 +341,38 @@ export default function SystemSettingsPage() {
               disabled={!loaded || saving}
               onCheckedChange={toggleAgentTrafficBinding}
             />
+          </CardContent>
+        </Card>
+
+        <Card className="mb-4 break-inside-avoid md:mb-6">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <TimerIcon className="size-4" />
+              Traffic retention · Auto-purge
+            </CardTitle>
+            <CardDescription>
+              Captured request/response bodies can contain credentials and other sensitive data, so bounding how long they linger limits exposure. Set the number of days to keep captured
+              traffic; an hourly background job purges anything older. Evidence already bound to a finding is never touched.
+              <br />
+              <b>0 = keep forever (no automatic purge).</b>
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            <div className="flex items-center gap-2">
+              <Input
+                type="number"
+                min={0}
+                className="w-32 font-mono text-sm"
+                placeholder="0"
+                value={retentionDays}
+                disabled={!loaded || savingRetention}
+                onChange={(e) => setRetentionDays(e.target.value)}
+              />
+              <span className="text-sm text-muted-foreground">days</span>
+              <Button onClick={saveRetention} disabled={!loaded || savingRetention}>
+                Save
+              </Button>
+            </div>
           </CardContent>
         </Card>
 
