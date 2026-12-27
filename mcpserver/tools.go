@@ -169,27 +169,33 @@ func reportFindingTool(d *db.DB) Tool {
 		Name:        "report_finding",
 		Description: "Registra un finding. 'severity' debe ser critical|high|medium|low. task_id/node_id deben referenciar filas existentes (0 si no aplica). asset_ids liga el finding a assets.",
 		InputSchema: objSchema(map[string]any{
-			"severity":   map[string]any{"type": "string", "enum": []string{"critical", "high", "medium", "low"}},
-			"name":       map[string]any{"type": "string", "description": "título legible del hallazgo"},
-			"summary":    map[string]any{"type": "string"},
-			"vuln_class": map[string]any{"type": "string", "description": "clase de vulnerabilidad, p. ej. idor, sqli"},
-			"evidence":   map[string]any{"type": "string"},
-			"worker":     map[string]any{"type": "string", "description": "origen del hallazgo"},
-			"task_id":    map[string]any{"type": "integer"},
-			"node_id":    map[string]any{"type": "integer"},
-			"asset_ids":  map[string]any{"type": "array", "items": map[string]any{"type": "integer"}},
+			"severity":    map[string]any{"type": "string", "enum": []string{"critical", "high", "medium", "low"}},
+			"name":        map[string]any{"type": "string", "description": "título legible del hallazgo"},
+			"summary":     map[string]any{"type": "string"},
+			"vuln_class":  map[string]any{"type": "string", "description": "clase de vulnerabilidad, p. ej. idor, sqli"},
+			"evidence":    map[string]any{"type": "string"},
+			"worker":      map[string]any{"type": "string", "description": "origen del hallazgo"},
+			"task_id":     map[string]any{"type": "integer"},
+			"node_id":     map[string]any{"type": "integer"},
+			"asset_ids":   map[string]any{"type": "array", "items": map[string]any{"type": "integer"}},
+			"cvss_vector": map[string]any{"type": "string", "description": "Optional CVSS v3.1 base vector, e.g. CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H; the base score is computed from it"},
+			"cwe":         map[string]any{"type": "string", "description": "Optional CWE id, e.g. CWE-89"},
+			"attack":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional MITRE ATT&CK technique ids, e.g. [\"T1190\"]"},
 		}, "severity", "name", "summary"),
 		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
 			var in struct {
-				Severity  string  `json:"severity"`
-				Name      string  `json:"name"`
-				Summary   string  `json:"summary"`
-				VulnClass string  `json:"vuln_class"`
-				Evidence  string  `json:"evidence"`
-				Worker    string  `json:"worker"`
-				TaskID    int64   `json:"task_id"`
-				NodeID    int64   `json:"node_id"`
-				AssetIDs  []int64 `json:"asset_ids"`
+				Severity   string   `json:"severity"`
+				Name       string   `json:"name"`
+				Summary    string   `json:"summary"`
+				VulnClass  string   `json:"vuln_class"`
+				Evidence   string   `json:"evidence"`
+				Worker     string   `json:"worker"`
+				TaskID     int64    `json:"task_id"`
+				NodeID     int64    `json:"node_id"`
+				AssetIDs   []int64  `json:"asset_ids"`
+				CVSSVector string   `json:"cvss_vector"`
+				CWE        string   `json:"cwe"`
+				Attack     []string `json:"attack"`
 			}
 			if err := decodeArgs(raw, &in); err != nil {
 				return "", err
@@ -203,7 +209,8 @@ func reportFindingTool(d *db.DB) Tool {
 			if in.Worker == "" {
 				in.Worker = "claude-code-mcp"
 			}
-			id, err := d.AddFinding(in.TaskID, in.NodeID, in.VulnClass, in.Name, in.Severity, in.Summary, in.Evidence, in.Worker, in.AssetIDs)
+			class := db.ClassifyFinding(in.CVSSVector, in.CWE, in.Attack)
+			id, err := d.AddFinding(in.TaskID, in.NodeID, in.VulnClass, in.Name, in.Severity, in.Summary, in.Evidence, in.Worker, in.AssetIDs, class)
 			if err != nil {
 				return "", err
 			}

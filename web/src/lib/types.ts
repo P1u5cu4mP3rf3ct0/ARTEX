@@ -502,6 +502,10 @@ export interface Finding {
   summary: string;
   evidence: string;
   report?: string; // 详细报告(Markdown);仅详情接口返回,列表为空
+  cvss_vector?: string;
+  cvss_score?: number;
+  cwe?: string;
+  attack?: string[];
   intent_id?: string;
   param_id?: string;
   task_id?: string;

@@ -1222,6 +1222,9 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 		"intent_id": idp("Intent id of the current task"), "asset_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "Affected asset ids"},
 		"evidence":         str("Evidence / PoC text"),
 		"evidence_hint_id": idp("Optional: the hint node ID in this task that corresponds to this finding; automatically carries its structured traffic_refs; cannot reference inherited hints or hints belonging to other findings"),
+		"cvss_vector":      str("Optional CVSS v3.1 base vector, e.g. CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H. The base score is computed from it on the server, so give the vector, not a number."),
+		"cwe":              str("Optional CWE id for the weakness, e.g. CWE-89 for SQL injection."),
+		"attack":           map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional MITRE ATT&CK technique ids this finding maps to, e.g. [\"T1190\"] or [\"T1059.001\"]."},
 		"traffic_refs": map[string]any{"type": "array", "description": "Optional; for HTTP/HTTPS findings, first search and verify one by one that the request/response really supports the conclusion, then fill real IDs in reproduction order. For non-HTTP findings (TCP, etc.), or when nothing was captured or no exact record exists, omit or pass [] \u2014 it does not block reporting; explain why in evidence and give other verifiable proof. Do not guess IDs, infer links by domain/time, or re-probe just to capture packets. Roles: baseline = normal control / proof = proof of the finding / verification = extra verification / supporting = supporting evidence.",
 			"items": obj(map[string]any{"traffic_id": str("Real traffic ID returned by traffic_search"), "role": map[string]any{"type": "string", "enum": []string{"baseline", "proof", "verification", "supporting"}}, "note": str("How this traffic supports the finding")}, "traffic_id")},
 	}, "vulnclass", "severity", "summary"), func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
@@ -1231,6 +1234,9 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 			AssetIDs                                     []json.RawMessage `json:"asset_ids"`
 			TrafficRefs                                  []db.TrafficRef   `json:"traffic_refs"`
 			EvidenceHintID                               json.RawMessage   `json:"evidence_hint_id"`
+			CVSSVector                                   string            `json:"cvss_vector"`
+			CWE                                          string            `json:"cwe"`
+			Attack                                       []string          `json:"attack"`
 		}
 		if err := json.Unmarshal(in, &a); err != nil {
 			return actool.Errorf(err.Error()), nil
@@ -1253,7 +1259,7 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 		if err != nil {
 			return actool.Errorf(err.Error()), nil
 		}
-		input := db.RecordFindingInput{TaskID: t.taskID, ExplorationID: t.ts.ID(), IntentID: pid(a.IntentID), VulnClass: a.VulnClass, Name: a.Name, Severity: a.Severity, Summary: a.Summary, Evidence: a.Evidence, Worker: t.worker, AssetIDs: pidList(a.AssetIDs)}
+		input := db.RecordFindingInput{TaskID: t.taskID, ExplorationID: t.ts.ID(), IntentID: pid(a.IntentID), VulnClass: a.VulnClass, Name: a.Name, Severity: a.Severity, Summary: a.Summary, Evidence: a.Evidence, Worker: t.worker, AssetIDs: pidList(a.AssetIDs), Class: db.ClassifyFinding(a.CVSSVector, a.CWE, a.Attack)}
 		var recorded *db.RecordedFinding
 		if t.findingRecorder != nil {
 			recorded, err = t.findingRecorder.Record(ctx, input, refs)

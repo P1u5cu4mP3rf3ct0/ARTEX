@@ -72,7 +72,11 @@ func FindingsMarkdown(fs []*db.DBFinding, generatedAt time.Time) string {
 		if desc := strings.TrimSpace(f.TaskDescription); desc != "" {
 			fmt.Fprintf(&b, "- **Owning task**: %s\n", desc)
 		}
-		fmt.Fprintf(&b, "- **Found at**: %s\n\n", f.CreatedAt.Format("2006-01-02 15:04:05"))
+		fmt.Fprintf(&b, "- **Found at**: %s\n", f.CreatedAt.Format("2006-01-02 15:04:05"))
+		if line := classificationLine(f.CVSSScore, f.CVSSVector, f.CWE, f.ATTACK); line != "" {
+			fmt.Fprintf(&b, "- %s\n", line)
+		}
+		b.WriteString("\n")
 		if s := strings.TrimSpace(f.Summary); s != "" {
 			fmt.Fprintf(&b, "%s\n\n", s)
 		}
@@ -103,7 +107,11 @@ func SingleFindingMarkdown(f *db.DBFinding, generatedAt time.Time) string {
 		fmt.Fprintf(&b, "- **Owning task**: %s\n", desc)
 	}
 	fmt.Fprintf(&b, "- **Found at**: %s\n", f.CreatedAt.Format("2006-01-02 15:04:05"))
-	fmt.Fprintf(&b, "- **Generated at**: %s\n\n", generatedAt.Format("2006-01-02 15:04:05"))
+	fmt.Fprintf(&b, "- **Generated at**: %s\n", generatedAt.Format("2006-01-02 15:04:05"))
+	if line := classificationLine(f.CVSSScore, f.CVSSVector, f.CWE, f.ATTACK); line != "" {
+		fmt.Fprintf(&b, "- %s\n", line)
+	}
+	b.WriteString("\n")
 	if s := strings.TrimSpace(f.Summary); s != "" {
 		fmt.Fprintf(&b, "## Overview\n\n%s\n\n", s)
 	}
@@ -149,13 +157,17 @@ func FindingsCSV(fs []*db.DBFinding) []byte {
 	var buf bytes.Buffer
 	buf.WriteString("\xEF\xBB\xBF") // UTF-8 BOM
 	w := csv.NewWriter(&buf)
-	_ = w.Write([]string{"ID", "Name", "Class", "Severity", "Status", "Owning task", "Found at", "Overview", "Traffic evidence count", "Traffic evidence IDs"})
+	_ = w.Write([]string{"ID", "Name", "Class", "Severity", "CVSS", "CVSS vector", "CWE", "ATT&CK", "Status", "Owning task", "Found at", "Overview", "Traffic evidence count", "Traffic evidence IDs"})
 	for _, f := range items {
 		_ = w.Write([]string{
 			fmt.Sprintf("%d", f.ID),
 			findingTitle(f),
 			f.VulnClass,
 			nz(f.Severity, "info"),
+			cvssCSV(f.CVSSScore),
+			f.CVSSVector,
+			f.CWE,
+			strings.Join(f.ATTACK, " "),
 			nz(f.Status, "pending"),
 			f.TaskDescription,
 			f.CreatedAt.Format("2006-01-02 15:04:05"),
@@ -165,6 +177,13 @@ func FindingsCSV(fs []*db.DBFinding) []byte {
 	}
 	w.Flush()
 	return buf.Bytes()
+}
+
+func cvssCSV(score float64) string {
+	if score <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("%.1f", score)
 }
 
 func findingTrafficIDs(f *db.DBFinding) string {

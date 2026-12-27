@@ -6,10 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Autumn-27/artex/cvss"
 )
 
 // DBFinding is a row in the standalone findings table. It persists across task
@@ -31,7 +34,11 @@ type DBFinding struct {
 	Worker          string
 	AssetIDs        []int64
 	Status          string
-	Report          string // 详细报告(Markdown);仅 GetFinding 填充,列表查询不带
+	Report          string   // 详细报告(Markdown);仅 GetFinding 填充,列表查询不带
+	CVSSVector      string   // 可选 CVSS v3 向量;空=未分级
+	CVSSScore       float64  // 由向量确定性算出的基础分(0=无)
+	CWE             string   // 可选 CWE 编号,如 "CWE-89"
+	ATTACK          []string // 可选 ATT&CK 技术 id,如 ["T1190"]
 	CreatedAt       time.Time
 	TaskDescription string // populated via LEFT JOIN on tasks
 }
@@ -59,6 +66,16 @@ func ValidFindingStatus(s string) bool {
 	return false
 }
 
+// FindingClass carries the optional classification of a finding: a CVSS v3 vector,
+// the base score derived from it, a CWE id and a list of ATT&CK technique ids.
+// Zero value = unclassified. Validated/normalized by the caller (see agent).
+type FindingClass struct {
+	CVSSVector string
+	CVSSScore  float64
+	CWE        string
+	ATTACK     []string
+}
+
 // Finding severity levels (findings.severity).
 const (
 	SeverityCritical = "critical" // 严重
@@ -79,7 +96,7 @@ func ValidSeverity(s string) bool {
 // AddFinding inserts a finding into the standalone findings table. taskID and
 // nodeID may be 0 (stored as NULL). name may be "" (frontend falls back to
 // vulnclass). Returns the new finding id.
-func (d *DB) AddFinding(taskID, nodeID int64, vulnclass, name, severity, summary, evidence, worker string, assetIDs []int64) (int64, error) {
+func (d *DB) AddFinding(taskID, nodeID int64, vulnclass, name, severity, summary, evidence, worker string, assetIDs []int64, class FindingClass) (int64, error) {
 	aidsJSON, _ := json.Marshal(assetIDs)
 	if assetIDs == nil {
 		aidsJSON = []byte("[]")
@@ -91,11 +108,15 @@ func (d *DB) AddFinding(taskID, nodeID int64, vulnclass, name, severity, summary
 	if nodeID > 0 {
 		nid = &nodeID
 	}
+	attackJSON, _ := json.Marshal(class.ATTACK)
+	if class.ATTACK == nil {
+		attackJSON = []byte("[]")
+	}
 	var id int64
 	err := d.QueryRow(
-		`INSERT INTO findings (task_id, node_id, vulnclass, name, severity, summary, evidence, worker, asset_ids)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
-		tid, nid, vulnclass, name, severity, summary, evidence, worker, string(aidsJSON),
+		`INSERT INTO findings (task_id, node_id, vulnclass, name, severity, summary, evidence, worker, asset_ids, cvss_vector, cvss_score, cwe, attack)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
+		tid, nid, vulnclass, name, severity, summary, evidence, worker, string(aidsJSON), class.CVSSVector, class.CVSSScore, class.CWE, string(attackJSON),
 	).Scan(&id)
 	return id, err
 }
@@ -105,7 +126,8 @@ func (d *DB) AddFinding(taskID, nodeID int64, vulnclass, name, severity, summary
 const findingSelectCols = `f.id, f.task_id, f.node_id, f.vulnclass, COALESCE(f.name, ''), f.severity, f.summary,
 	       f.evidence, f.worker, f.asset_ids, COALESCE(f.status, 'pending'), f.created_at,
 	       COALESCE(t.description, '') AS task_description, f.evidence_version, f.report_evidence_version,
- (SELECT count(*) FROM finding_traffic_bindings b WHERE b.finding_id=f.id)`
+ (SELECT count(*) FROM finding_traffic_bindings b WHERE b.finding_id=f.id),
+	       COALESCE(f.cvss_vector,''), COALESCE(f.cvss_score,0), COALESCE(f.cwe,''), COALESCE(f.attack,'[]')`
 
 // scanFindings materializes rows selected via findingSelectCols.
 func scanFindings(rows interface {
@@ -116,12 +138,14 @@ func scanFindings(rows interface {
 	var out []*DBFinding
 	for rows.Next() {
 		f := &DBFinding{}
-		var aidsJSON string
+		var aidsJSON, attackJSON string
 		if err := rows.Scan(&f.ID, &f.TaskID, &f.NodeID, &f.VulnClass, &f.Name, &f.Severity,
-			&f.Summary, &f.Evidence, &f.Worker, &aidsJSON, &f.Status, &f.CreatedAt, &f.TaskDescription, &f.EvidenceVersion, &f.ReportEvidenceVersion, &f.TrafficCount); err != nil {
+			&f.Summary, &f.Evidence, &f.Worker, &aidsJSON, &f.Status, &f.CreatedAt, &f.TaskDescription, &f.EvidenceVersion, &f.ReportEvidenceVersion, &f.TrafficCount,
+			&f.CVSSVector, &f.CVSSScore, &f.CWE, &attackJSON); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(aidsJSON), &f.AssetIDs)
+		_ = json.Unmarshal([]byte(attackJSON), &f.ATTACK)
 		out = append(out, f)
 	}
 	return out, rows.Err()
@@ -508,12 +532,14 @@ func (d *DB) ListFindingsForExport(f FindingFilter, ids []int64) ([]*DBFinding, 
 	var out []*DBFinding
 	for rows.Next() {
 		f := &DBFinding{}
-		var aidsJSON string
+		var aidsJSON, attackJSON string
 		if err := rows.Scan(&f.ID, &f.TaskID, &f.NodeID, &f.VulnClass, &f.Name, &f.Severity,
 			&f.Summary, &f.Evidence, &f.Worker, &aidsJSON, &f.Status, &f.CreatedAt,
-			&f.TaskDescription, &f.EvidenceVersion, &f.ReportEvidenceVersion, &f.TrafficCount, &f.Report); err != nil {
+			&f.TaskDescription, &f.EvidenceVersion, &f.ReportEvidenceVersion, &f.TrafficCount,
+			&f.CVSSVector, &f.CVSSScore, &f.CWE, &attackJSON, &f.Report); err != nil {
 			return nil, err
 		}
+		_ = json.Unmarshal([]byte(attackJSON), &f.ATTACK)
 		_ = json.Unmarshal([]byte(aidsJSON), &f.AssetIDs)
 		out = append(out, f)
 	}
@@ -632,14 +658,15 @@ func (d *DB) FindingStats() (*FindingStats, error) {
 // it also selects `report` — that column is only needed on the detail page.
 func (d *DB) GetFinding(id int64) (*DBFinding, error) {
 	f := &DBFinding{}
-	var aidsJSON string
+	var aidsJSON, attackJSON string
 	err := d.QueryRow(`SELECT `+findingSelectCols+`, COALESCE(f.report, '')
 		FROM findings f
 		LEFT JOIN tasks t ON f.task_id = t.id
 		WHERE f.id = $1`, id).Scan(
 		&f.ID, &f.TaskID, &f.NodeID, &f.VulnClass, &f.Name, &f.Severity,
 		&f.Summary, &f.Evidence, &f.Worker, &aidsJSON, &f.Status, &f.CreatedAt,
-		&f.TaskDescription, &f.EvidenceVersion, &f.ReportEvidenceVersion, &f.TrafficCount, &f.Report)
+		&f.TaskDescription, &f.EvidenceVersion, &f.ReportEvidenceVersion, &f.TrafficCount,
+		&f.CVSSVector, &f.CVSSScore, &f.CWE, &attackJSON, &f.Report)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -647,6 +674,7 @@ func (d *DB) GetFinding(id int64) (*DBFinding, error) {
 		return nil, err
 	}
 	_ = json.Unmarshal([]byte(aidsJSON), &f.AssetIDs)
+	_ = json.Unmarshal([]byte(attackJSON), &f.ATTACK)
 	return f, nil
 }
 
@@ -791,4 +819,33 @@ func (d *DB) FindingMetaByNodeID(taskID int64) (map[int64]FindingMeta, error) {
 		out[nid] = m
 	}
 	return out, rows.Err()
+}
+
+// cweRe and attackRe normalize the two code fields. CWE is stored as "CWE-<n>";
+// an ATT&CK id is "T####" optionally with a ".###" sub-technique.
+var cweRe = regexp.MustCompile(`(?i)cwe[-\s]?(\d+)`)
+var attackRe = regexp.MustCompile(`^T\d{4}(\.\d{3})?$`)
+
+// ClassifyFinding normalizes and scores the optional classification of a finding.
+// The CVSS base score is computed from the vector (not taken on trust); an
+// unrecognized vector is kept verbatim with score 0 so nothing is silently lost.
+// CWE is normalized to "CWE-<n>", ATT&CK ids to upper-case "T####[.###]", with
+// invalid ids and duplicates dropped.
+func ClassifyFinding(cvssVector, cwe string, attack []string) FindingClass {
+	c := FindingClass{CVSSVector: strings.TrimSpace(cvssVector)}
+	if sc, ok := cvss.Parse(c.CVSSVector); ok {
+		c.CVSSScore = sc.Base
+	}
+	if m := cweRe.FindStringSubmatch(cwe); m != nil {
+		c.CWE = "CWE-" + m[1]
+	}
+	seen := map[string]bool{}
+	for _, t := range attack {
+		id := strings.ToUpper(strings.TrimSpace(t))
+		if attackRe.MatchString(id) && !seen[id] {
+			seen[id] = true
+			c.ATTACK = append(c.ATTACK, id)
+		}
+	}
+	return c
 }

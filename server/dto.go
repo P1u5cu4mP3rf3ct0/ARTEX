@@ -319,6 +319,11 @@ type FindingDTO struct {
 	Evidence  string `json:"evidence"`
 	Report    string `json:"report,omitempty"` // 详细报告(Markdown);仅详情接口返回,列表为空
 
+	CVSSVector string   `json:"cvss_vector,omitempty"`
+	CVSSScore  float64  `json:"cvss_score,omitempty"`
+	CWE        string   `json:"cwe,omitempty"`
+	ATTACK     []string `json:"attack,omitempty"`
+
 	IntentID        string            `json:"intent_id,omitempty"`
 	ParamID         string            `json:"param_id,omitempty"`
 	TaskID          string            `json:"task_id,omitempty"`
@@ -370,25 +375,30 @@ func assetLabel(a *db.Asset) string {
 // findingPayload mirrors the JSON written by the worker's report_finding tool
 // (agent/tools.go addFinding): {vulnclass, severity, summary, evidence:{by,poc}}.
 type findingPayload struct {
-	VulnClass string          `json:"vulnclass"`
-	Name      string          `json:"name"`
-	Severity  string          `json:"severity"`
-	Summary   string          `json:"summary"`
-	Evidence  json.RawMessage `json:"evidence"`
+	VulnClass  string          `json:"vulnclass"`
+	Name       string          `json:"name"`
+	Severity   string          `json:"severity"`
+	Summary    string          `json:"summary"`
+	CVSSVector string          `json:"cvss_vector"`
+	CVSSScore  float64         `json:"cvss_score"`
+	CWE        string          `json:"cwe"`
+	ATTACK     []string        `json:"attack"`
+	Evidence   json.RawMessage `json:"evidence"`
 }
 
 func findingDTO(n *db.Node) FindingDTO {
 	var p findingPayload
 	_ = json.Unmarshal(n.Payload, &p)
 	d := FindingDTO{
-		ID:        i64s(n.ID),
-		VulnClass: p.VulnClass,
-		Name:      p.Name,
-		Severity:  p.Severity,
-		Status:    db.FindingPending,
-		Summary:   p.Summary,
-		Evidence:  rawString(p.Evidence),
-		TS:        rfc3339(n.CreatedAt),
+		ID:         i64s(n.ID),
+		VulnClass:  p.VulnClass,
+		Name:       p.Name,
+		Severity:   p.Severity,
+		Status:     db.FindingPending,
+		Summary:    p.Summary,
+		Evidence:   rawString(p.Evidence),
+		CVSSVector: p.CVSSVector, CVSSScore: p.CVSSScore, CWE: p.CWE, ATTACK: p.ATTACK,
+		TS: rfc3339(n.CreatedAt),
 	}
 	if n.SourceTaskID > 0 {
 		d.SourceTaskID = i64s(n.SourceTaskID)
@@ -448,14 +458,15 @@ func findingFromDB(f *db.DBFinding, assets map[int64]*db.Asset) FindingDTO {
 		FindingID:    i64s(f.ID),
 		TrafficCount: f.TrafficCount, EvidenceVersion: f.EvidenceVersion, ReportEvidenceVersion: f.ReportEvidenceVersion,
 		ReportStale: f.Report != "" && f.EvidenceVersion != f.ReportEvidenceVersion, TrafficBindings: f.TrafficBindings,
-		VulnClass: f.VulnClass,
-		Name:      f.Name,
-		Severity:  f.Severity,
-		Status:    status,
-		Summary:   f.Summary,
-		Evidence:  f.Evidence,
-		Report:    f.Report,
-		TS:        rfc3339(f.CreatedAt),
+		VulnClass:  f.VulnClass,
+		Name:       f.Name,
+		Severity:   f.Severity,
+		Status:     status,
+		Summary:    f.Summary,
+		Evidence:   f.Evidence,
+		Report:     f.Report,
+		CVSSVector: f.CVSSVector, CVSSScore: f.CVSSScore, CWE: f.CWE, ATTACK: f.ATTACK,
+		TS: rfc3339(f.CreatedAt),
 	}
 	d.Assets = findingAssetDTOs(f.AssetIDs, assets)
 	if f.TaskID != nil {

@@ -281,6 +281,48 @@ function FindingDetailInner() {
                   )}
                 </FieldRow>
 
+                {(finding.cvss_score || finding.cvss_vector) && (
+                  <FieldRow label="CVSS">
+                    <span className="font-medium">{finding.cvss_score ? finding.cvss_score.toFixed(1) : "—"}</span>
+                    {finding.cvss_vector && (
+                      <code className="max-w-[16rem] truncate rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]" title={finding.cvss_vector}>
+                        {finding.cvss_vector}
+                      </code>
+                    )}
+                  </FieldRow>
+                )}
+
+                {finding.cwe && (
+                  <FieldRow label="CWE">
+                    <a
+                      href={`https://cwe.mitre.org/data/definitions/${finding.cwe.replace(/^CWE-/i, "")}.html`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-mono text-xs underline underline-offset-2"
+                    >
+                      {finding.cwe}
+                    </a>
+                  </FieldRow>
+                )}
+
+                {finding.attack && finding.attack.length > 0 && (
+                  <FieldRow label="ATT&CK">
+                    <div className="flex flex-wrap justify-end gap-1">
+                      {finding.attack.map((t) => (
+                        <a
+                          key={t}
+                          href={`https://attack.mitre.org/techniques/${t.replace(".", "/")}/`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs underline underline-offset-2"
+                        >
+                          {t}
+                        </a>
+                      ))}
+                    </div>
+                  </FieldRow>
+                )}
+
                 {/* 涉及资产 */}
                 <FieldRow label="Related assets">
                   {finding.assets && finding.assets.length > 0 ? (

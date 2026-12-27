@@ -193,7 +193,7 @@ func TestIntentPauseResumeAndCancelCleanup(t *testing.T) {
 	if err := es.Link(intentID, RelYields, directFinding); err != nil {
 		t.Fatal(err)
 	}
-	findingRowID, err := es.AddStandaloneFinding(0, directFinding, "test", "cancelled finding", SeverityHigh, "summary", "evidence", "worker", []int64{assetID})
+	findingRowID, err := es.AddStandaloneFinding(0, directFinding, "test", "cancelled finding", SeverityHigh, "summary", "evidence", "worker", []int64{assetID}, FindingClass{})
 	if err != nil {
 		t.Fatal(err)
 	}

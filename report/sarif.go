@@ -2,7 +2,9 @@ package report
 
 import (
 	"encoding/json"
+	"fmt"
 	"sort"
+	"strings"
 )
 
 // SARIF 2.1.0: formato estándar de resultados de análisis de seguridad. Exportar
@@ -107,23 +109,39 @@ func buildSARIF(toolName string, fs []findingView) ([]byte, error) {
 
 	for _, f := range fs {
 		ruleID := nz(f.VulnClass, "uncategorized")
+		// security-severity drives severity in GitHub code scanning: prefer the real
+		// CVSS base score, falling back to a number derived from the label.
+		secSev := securitySeverity(f.Severity)
+		if f.CVSSScore > 0 {
+			secSev = fmt.Sprintf("%.1f", f.CVSSScore)
+		}
 		if _, ok := rulesByID[ruleID]; !ok {
 			rulesByID[ruleID] = sarifRule{
 				ID:               ruleID,
 				Name:             ruleID,
 				ShortDescription: sarifText{Text: nz(f.VulnClass, "Uncategorized finding")},
-				Properties:       map[string]any{"security-severity": securitySeverity(f.Severity)},
+				Properties:       map[string]any{"security-severity": secSev, "tags": sarifTags(f)},
 			}
 			ruleOrder = append(ruleOrder, ruleID)
 		}
+		props := map[string]any{
+			"severity":          nz(f.Severity, "info"),
+			"security-severity": secSev,
+		}
+		if f.CVSSVector != "" {
+			props["cvss_vector"] = f.CVSSVector
+		}
+		if f.CWE != "" {
+			props["cwe"] = f.CWE
+		}
+		if len(f.ATTACK) > 0 {
+			props["attack"] = f.ATTACK
+		}
 		results = append(results, sarifResult{
-			RuleID:  ruleID,
-			Level:   sarifLevel(f.Severity),
-			Message: sarifText{Text: nz(f.Summary, nz(f.Name, ruleID))},
-			Properties: map[string]any{
-				"severity":          nz(f.Severity, "info"),
-				"security-severity": securitySeverity(f.Severity),
-			},
+			RuleID:     ruleID,
+			Level:      sarifLevel(f.Severity),
+			Message:    sarifText{Text: nz(f.Summary, nz(f.Name, ruleID))},
+			Properties: props,
 		})
 	}
 
@@ -146,4 +164,17 @@ func buildSARIF(toolName string, fs []findingView) ([]byte, error) {
 		}},
 	}
 	return json.MarshalIndent(doc, "", "  ")
+}
+
+// sarifTags surfaces the CWE and ATT&CK ids as conventional rule tags, the form
+// GitHub code scanning and other SARIF consumers index on.
+func sarifTags(f findingView) []string {
+	var tags []string
+	if f.CWE != "" {
+		tags = append(tags, "external/cwe/"+strings.ToLower(f.CWE))
+	}
+	for _, t := range f.ATTACK {
+		tags = append(tags, "attack/"+t)
+	}
+	return tags
 }

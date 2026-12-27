@@ -23,27 +23,35 @@ type Input struct {
 }
 
 type findingView struct {
-	VulnClass string
-	Name      string
-	Severity  string
-	Summary   string
-	PoC       string
+	VulnClass  string
+	Name       string
+	Severity   string
+	Summary    string
+	PoC        string
+	CVSSVector string
+	CVSSScore  float64
+	CWE        string
+	ATTACK     []string
 }
 
 func parseFinding(n *db.Node) findingView {
 	var p struct {
-		VulnClass string `json:"vulnclass"`
-		Name      string `json:"name"`
-		Severity  string `json:"severity"`
-		Summary   string `json:"summary"`
-		Evidence  struct {
+		VulnClass  string   `json:"vulnclass"`
+		Name       string   `json:"name"`
+		Severity   string   `json:"severity"`
+		Summary    string   `json:"summary"`
+		CVSSVector string   `json:"cvss_vector"`
+		CVSSScore  float64  `json:"cvss_score"`
+		CWE        string   `json:"cwe"`
+		ATTACK     []string `json:"attack"`
+		Evidence   struct {
 			PoC string `json:"poc"`
 		} `json:"evidence"`
 	}
 	_ = json.Unmarshal(n.Payload, &p)
 	// Enmascara secretos (tokens, contraseñas, claves) antes de que el hallazgo
 	// llegue a cualquier informe exportable.
-	return findingView{p.VulnClass, p.Name, p.Severity, redact.Scrub(p.Summary), redact.Scrub(p.Evidence.PoC)}
+	return findingView{p.VulnClass, p.Name, p.Severity, redact.Scrub(p.Summary), redact.Scrub(p.Evidence.PoC), p.CVSSVector, p.CVSSScore, p.CWE, p.ATTACK}
 }
 
 var sevRank = map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3, "": 4}
@@ -87,6 +95,9 @@ func Markdown(in Input) string {
 		sort.SliceStable(fs, func(i, j int) bool { return sevRank[fs[i].Severity] < sevRank[fs[j].Severity] })
 		for i, f := range fs {
 			fmt.Fprintf(&b, "### %d. [%s] %s\n\n", i+1, strings.ToUpper(nz(f.Severity, "info")), nz(f.Name, nz(f.VulnClass, "Uncategorized")))
+			if line := classificationLine(f.CVSSScore, f.CVSSVector, f.CWE, f.ATTACK); line != "" {
+				fmt.Fprintf(&b, "%s\n\n", line)
+			}
 			fmt.Fprintf(&b, "%s\n\n", nz(f.Summary, ""))
 			if f.PoC != "" {
 				fmt.Fprintf(&b, "**PoC / Evidence:**\n\n```\n%s\n```\n\n", f.PoC)
