@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Autumn-27/artex/db"
 	"github.com/Autumn-27/artex/intercept"
 	"github.com/Autumn-27/norma/agentcore"
+	"github.com/Autumn-27/norma/harness"
 	"github.com/Autumn-27/norma/llm"
 	"github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
@@ -39,6 +42,7 @@ type Planner struct {
 	noaEnabledFn      func() bool                            // resolver: use experimental noa compaction? (nil = off)
 	maxTokensFn       func() int                             // resolver: per-reply output cap (nil/0 = send no cap)
 	compactor         *Compactor                             // cold-node compaction (§7); nil = disabled
+	hooks             harness.HookRunner                     // task Guard: command rules, approvals, audit (nil = off)
 
 	// todos keeps ONE plan-scratchpad per task (keyed by exploration id) so the
 	// planner's multi-step plan survives across wake-ups — each Plan() is a fresh
@@ -51,6 +55,10 @@ type Planner struct {
 func NewPlanner(prov llm.Provider, model, workDir string, tx *transcript.Store, window, maxTurns int) *Planner {
 	return &Planner{prov: prov, model: model, workDir: workDir, tx: tx, window: window, maxTurns: maxTurns, todos: map[int64]*actool.TodoStore{}}
 }
+
+// SetHooks attaches the task Guard, so the planner's tool calls go through the same
+// command rules, approvals and audit log as a worker's.
+func (p *Planner) SetHooks(h harness.HookRunner) { p.hooks = h }
 
 func (p *Planner) SetCompactionWindowResolver(fn func() int) { p.windowFn = fn }
 
@@ -437,6 +445,21 @@ func (p *Planner) Plan(ctx context.Context, taskID int64, as *db.AssetStore, ts 
 		Settlement:   settle,
 		NonStreaming: p.nonStreaming(), // 该 profile 选非流式时走 Provider.Complete
 		MaxTokens:    p.maxTokens(),    // 0 = 不发上限,由服务端默认值决定
+	}
+	if p.hooks != nil {
+		opts.Hooks = p.hooks
+		ctx = intercept.WithTaskContext(ctx, strconv.FormatInt(taskID, 10), "planner", func(a db.Activity) {
+			if emit != nil {
+				a.Worker = "planner"
+				emit(a)
+			}
+		})
+		// At the task deadline the harness abandons a call that is still waiting for
+		// approval, leaving a pending request nobody can honour. Deny it instead.
+		if tc.DeadlineUnix > 0 || tc.Final {
+			wait, _ := clampMaxDuration(max(tc.DeadlineUnix, 1), 0)
+			ctx = intercept.WithApprovalDeadline(ctx, time.Now().Add(wait))
+		}
 	}
 	if p.tx != nil { // persist raw LLM conversation; one accumulating file per task's planner
 		opts.Transcript = p.tx

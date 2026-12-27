@@ -47,8 +47,9 @@ func ConvIDFromContext(ctx context.Context) int64 {
 type taskCtxKey int
 
 const (
-	taskInfoCtxKey taskCtxKey = 1
-	taskEmitCtxKey taskCtxKey = 2
+	taskInfoCtxKey         taskCtxKey = 1
+	taskEmitCtxKey         taskCtxKey = 2
+	approvalDeadlineCtxKey taskCtxKey = 3
 )
 
 type taskCtxInfo struct{ taskID, agentName string }
@@ -62,6 +63,13 @@ func WithTaskContext(ctx context.Context, taskID, agentName string, emit func(db
 		ctx = context.WithValue(ctx, taskEmitCtxKey, emit)
 	}
 	return ctx
+}
+
+// WithApprovalDeadline limits how long HandleAsk may wait for a human. When it
+// passes without an answer the call is denied. It bounds only that wait, not the
+// LLM judge: a judge cut short would apply its fail action, which may be allow.
+func WithApprovalDeadline(ctx context.Context, at time.Time) context.Context {
+	return context.WithValue(ctx, approvalDeadlineCtxKey, at)
 }
 
 func taskInfoFromCtx(ctx context.Context) (taskID, agentName string) {
@@ -593,6 +601,11 @@ func (i *Interceptor) HandleAsk(ctx context.Context, convID int64, dec Decision,
 	}
 
 	i.bindResult(ctx, pendingID, audit)
+	if at, ok := ctx.Value(approvalDeadlineCtxKey).(time.Time); ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, at)
+		defer cancel()
+	}
 	ch := i.pending.add(pendingID)
 	defer i.pending.remove(pendingID)
 	// Polling clients can decide after INSERT commits but before the channel is

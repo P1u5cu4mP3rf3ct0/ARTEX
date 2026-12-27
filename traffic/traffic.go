@@ -1813,7 +1813,9 @@ func (t *Traffic) reclaimChunk(ctx context.Context, conn *sql.Conn, merges *int)
 		return progressed, nil
 	}
 	// The budget is a constant and PRAGMA arguments cannot be bound as parameters.
-	if _, err := conn.ExecContext(ctx, fmt.Sprintf(`PRAGMA incremental_vacuum(%d)`, reclaimChunkPages)); err != nil {
+	// The pragma frees pages as it is stepped, so it must be read to the end: a
+	// driver whose Exec steps once would release a single page.
+	if err := drain(conn.QueryContext(ctx, fmt.Sprintf(`PRAGMA incremental_vacuum(%d)`, reclaimChunkPages))); err != nil {
 		return false, fmt.Errorf("reclaim index free pages: %w", err)
 	}
 	if err := conn.QueryRowContext(ctx, `PRAGMA freelist_count`).Scan(&after); err != nil {
@@ -1823,6 +1825,17 @@ func (t *Traffic) reclaimChunk(ctx context.Context, conn *sql.Conn, merges *int)
 	// incremental_vacuum can only release pages it manages to move to the end of
 	// the file, so a residual freelist it cannot shrink is a normal outcome.
 	return progressed || after < before, nil
+}
+
+// drain steps a statement to completion, discarding its rows.
+func drain(rows *sql.Rows, err error) error {
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+	}
+	return rows.Err()
 }
 
 // gcBlobs removes blobs that no remaining exchange references. Live references

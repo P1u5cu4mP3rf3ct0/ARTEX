@@ -3,10 +3,12 @@ package agent
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	"github.com/Autumn-27/artex/db"
 	"github.com/Autumn-27/artex/intercept"
 	"github.com/Autumn-27/norma/agentcore"
+	"github.com/Autumn-27/norma/harness"
 	"github.com/Autumn-27/norma/llm"
 	"github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
@@ -33,7 +35,12 @@ type MainAgent struct {
 	nonStreamingFn  func() bool                            // resolver: use non-streaming (Complete) path? (nil = streaming)
 	noaEnabledFn    func() bool                            // resolver: use experimental noa compaction? (nil = off)
 	maxTokensFn     func() int                             // resolver: per-reply output cap (nil/0 = send no cap)
+	hooks           harness.HookRunner                     // task Guard: command rules, approvals, audit (nil = off)
 }
+
+// SetHooks attaches the task Guard, so the main agent's tool calls go through the
+// same command rules, approvals and audit log as a worker's.
+func (m *MainAgent) SetHooks(h harness.HookRunner) { m.hooks = h }
 
 // SetNoaEnabled wires a resolver deciding whether runs use the experimental noa
 // context-compression mechanism. nil/unset = off (built-in compaction). Read per
@@ -163,6 +170,15 @@ func (m *MainAgent) Chat(ctx context.Context, taskID int64, mainSeg int, as *db.
 		Settlement:   wrapupSettlement("mainagent", nil),
 		NonStreaming: m.nonStreaming(), // 该 profile 选非流式时走 Provider.Complete
 		MaxTokens:    m.maxTokens(),    // 0 = 不发上限,由服务端默认值决定
+	}
+	if m.hooks != nil {
+		opts.Hooks = m.hooks
+		ctx = intercept.WithTaskContext(ctx, strconv.FormatInt(taskID, 10), "mainagent", func(a db.Activity) {
+			if emit != nil {
+				a.Worker = "mainagent"
+				emit(a)
+			}
+		})
 	}
 	if m.tx != nil { // persist raw human↔AI conversation; one accumulating file per segment
 		opts.Transcript = m.tx
