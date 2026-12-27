@@ -868,14 +868,26 @@ export interface Session {
 export interface AuditEntry {
   ts: string;
   tool: string;
-  action: "allow" | "block";
+  action: "allow" | "block" | "injection";
   reason?: string;
   command?: string;
+}
+
+export interface InjectionRecord {
+  seq: number;
+  ts: number;
+  tool: string;
+  rule: string;
+  score: number;
+  snippet: string;
 }
 
 export interface Audit {
   entries?: AuditEntry[];
   attributions?: Record<string, number>;
+  verified?: boolean;
+  injections?: InjectionRecord[];
+  injection_count?: number;
 }
 
 // ---- Traffic ----

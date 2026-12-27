@@ -3932,7 +3932,7 @@ func (s *Server) getAudit(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	verified := verifyErr == nil
-	resp := map[string]any{"entries": entries, "attributions": t.Guard.Attributions(), "verified": verified}
+	resp := map[string]any{"entries": entries, "attributions": t.Guard.Attributions(), "verified": verified, "injections": t.Guard.Injections(), "injection_count": t.Guard.InjectionCount()}
 	if !verified {
 		resp["verify_error"] = verifyErr.Error()
 	}

@@ -17,6 +17,7 @@ import (
 
 	"github.com/Autumn-27/artex/audit"
 	"github.com/Autumn-27/artex/intercept"
+	"github.com/Autumn-27/artex/promptguard"
 	"github.com/Autumn-27/norma/hook"
 )
 
@@ -36,6 +37,19 @@ type Guard struct {
 	lastHash    string                 // hash de la última entrada (cabeza de la cadena)
 	store       audit.Store            // optional durable sink; nil = in-memory only
 	scope       string                 // chain identity in the store (e.g. "task:42")
+	injections  []InjectionRecord      // flagged prompt-injection attempts in tool output
+}
+
+// InjectionRecord is one flagged prompt-injection attempt found in a tool result
+// (target-controlled content trying to hijack the agent). Recorded for the
+// operator and mirrored into the tamper-evident audit chain.
+type InjectionRecord struct {
+	Seq     int64  `json:"seq"`
+	TS      int64  `json:"ts"`
+	Tool    string `json:"tool"`
+	Rule    string `json:"rule"`
+	Score   int    `json:"score"`
+	Snippet string `json:"snippet"`
 }
 
 // New creates a Guard without user-configured intercept rules (used for pentest
@@ -148,6 +162,14 @@ var reBlocked = regexp.MustCompile(`(?i)\b(403|forbidden|waf|blocked|rate.?limit
 // results into blocked / error / ok so the planner can change strategy instead
 // of giving up at a WAF.
 func (g *Guard) postToolUse(_ context.Context, ev hook.Event) hook.Result {
+	// Every tool result is target-influenced content fed back to the LLM, so scan
+	// all of them for prompt-injection — not just Bash. A hit is logged, counted
+	// and written into the audit chain; the harness does not let a PostToolUse
+	// hook rewrite the output, so this is detection + audit, paired with the
+	// prompt hardening and the content neutralization in the tools themselves.
+	if rep := promptguard.Scan(string(ev.Result)); rep.Suspicious() {
+		g.recordInjection(ev.ToolName, rep)
+	}
 	if ev.ToolName != "Bash" {
 		return hook.Result{}
 	}
@@ -162,6 +184,40 @@ func (g *Guard) postToolUse(_ context.Context, ev hook.Event) hook.Result {
 	g.attrib[class]++
 	g.mu.Unlock()
 	return hook.Result{}
+}
+
+// recordInjection flags a prompt-injection attempt in a tool result: it writes an
+// entry into the tamper-evident audit chain and keeps a capped list for the API.
+func (g *Guard) recordInjection(tool string, rep promptguard.Report) {
+	var snippet string
+	if len(rep.Signals) > 0 {
+		snippet = rep.Signals[0].Snippet
+	}
+	g.record(tool, "injection", "possible prompt-injection in tool output: "+rep.Top(), "")
+	g.mu.Lock()
+	g.injections = append(g.injections, InjectionRecord{Seq: g.seq, TS: time.Now().Unix(), Tool: tool, Rule: rep.Top(), Score: rep.Score, Snippet: snippet})
+	if len(g.injections) > 500 {
+		g.injections = g.injections[len(g.injections)-500:]
+	}
+	g.mu.Unlock()
+	log.Printf("[guard] prompt-injection flagged in %s output (rule=%s score=%d)", tool, rep.Top(), rep.Score)
+}
+
+// Injections returns a snapshot of flagged prompt-injection attempts (most recent
+// last).
+func (g *Guard) Injections() []InjectionRecord {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	out := make([]InjectionRecord, len(g.injections))
+	copy(out, g.injections)
+	return out
+}
+
+// InjectionCount returns how many prompt-injection attempts have been flagged.
+func (g *Guard) InjectionCount() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return len(g.injections)
 }
 
 // Attributions returns failure-attribution counts (Observer / G5).
