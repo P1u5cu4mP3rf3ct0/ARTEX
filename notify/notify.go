@@ -13,13 +13,13 @@ package notify
 // 渠道类型标识。取值同时是 notification_channels.kind 的合法集合，由 server 侧
 // 白名单校验（与 findings.status 同理，不用 DB CHECK，方便后续加渠道）。
 const (
-	KindDingTalk = "dingtalk" // 钉钉自定义机器人
-	KindFeishu   = "feishu"   // 飞书(含 Lark)自定义机器人
-	KindWeCom    = "wecom"    // 企业微信群机器人
-	KindWebhook  = "webhook"  // 通用 Webhook：自定义方法/头/JSON 模板
+	KindDingTalk = "dingtalk" // DingTalk custom bot
+	KindFeishu   = "feishu"   // Feishu (incl. Lark) custom bot
+	KindWeCom    = "wecom"    // WeCom group bot
+	KindWebhook  = "webhook"  // Generic Webhook: custom method/headers/JSON template
 	KindTelegram = "telegram" // Telegram Bot API
 	KindSplunk   = "splunk"   // Splunk HTTP Event Collector (HEC)
-	KindEmail    = "email"    // SMTP 邮件
+	KindEmail    = "email"    // SMTP email
 )
 
 // 事件类型，对应 notification_events.kind。
@@ -48,13 +48,13 @@ func SeverityRank(severity string) int { return severityRank[severity] }
 func SeverityLabel(severity string) string {
 	switch severity {
 	case "critical":
-		return "🔴 严重"
+		return "🔴 Critical"
 	case "high":
-		return "🟠 高危"
+		return "🟠 High"
 	case "medium":
-		return "🟡 中危"
+		return "🟡 Medium"
 	case "low":
-		return "🔵 低危"
+		return "🔵 Low"
 	default:
 		return severity
 	}
@@ -64,23 +64,23 @@ func SeverityLabel(severity string) string {
 func StatusLabel(status string) string {
 	switch status {
 	case "pending":
-		return "待处理"
+		return "Pending"
 	case "in_progress":
-		return "处理中"
+		return "In progress"
 	case "confirmed":
-		return "已确认"
+		return "Confirmed"
 	case "resolved":
-		return "已处理"
+		return "Handled"
 	case "fixed":
-		return "已修复"
+		return "Fixed"
 	case "false_positive":
-		return "误报"
+		return "False positive"
 	case "ignored":
-		return "忽略"
+		return "Ignored"
 	case "duplicate":
-		return "重复"
+		return "Duplicate"
 	case "risk_accepted":
-		return "风险接受"
+		return "Risk accepted"
 	default:
 		return status
 	}

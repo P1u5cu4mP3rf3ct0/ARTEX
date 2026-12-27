@@ -51,8 +51,8 @@ func ValidMinSeverity(s string) bool {
 
 // Validate 校验过滤配置里**取值受限**的字段，供保存渠道时调用。
 //
-// 为什么必须在写入时拦：Match 对未知门槛的判定是 `rank >= 0`，恒为真——
-// 也就是说 min_severity 打错一个字（"hgih"），过滤器会**静默失效**变成
+// Why it must be blocked at write time: Match judges an unknown threshold as `rank >= 0`, always true —
+// that is, a typo in min_severity ("hgih") makes the filter **silently fail** into
 // 「全推」。这与本包「宁可多推不可漏推」的取舍方向一致（不会漏），
 // 但后果是用户以为自己在做分级推送、实际把全部漏洞灌进群里，
 // 而且没有任何迹象提示他配错了。这类「静默降级」正应该在入口处拦掉。
@@ -61,7 +61,7 @@ func ValidMinSeverity(s string) bool {
 // 这样历史数据里已经存在的坏值不会让渠道整个读不出来。
 func (f Filter) Validate() error {
 	if !ValidMinSeverity(f.MinSeverity) {
-		return fmt.Errorf("最低级别 %q 无效，可选：low / medium / high / critical，或留空表示不限", f.MinSeverity)
+		return fmt.Errorf("invalid minimum severity %q; choose from: low / medium / high / critical, or leave empty for no limit", f.MinSeverity)
 	}
 	return nil
 }

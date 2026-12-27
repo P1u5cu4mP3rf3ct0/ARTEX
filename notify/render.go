@@ -63,9 +63,9 @@ func TruncateRunes(s string, max int) string {
 
 // TruncateHTML 按字符数截断 HTML 片段，并保证不产生半截标签。
 //
-// 直接对 HTML 做字符截断会切出 `<a href="htt` 这种残缺标签，平台解析器要么
+// Truncating HTML by raw characters can cut a tag mid-way like `<a href="htt`; the platform parser either
 // 报错拒收整条、要么把后续正文当成属性值吞掉。这里的做法是：先按字符截断，
-// 再检查尾部是否有未闭合的 `<`，有就退到它之前。
+// then checks the tail for an unclosed `<` and backs off to before it.
 //
 // 不做标签配平（补全 </b> 之类）：Telegram 的 HTML 解析器会自动闭合未闭合标签，
 // 而自己实现配平要处理属性里的引号、注释、自闭合标签，复杂度与收益不成比例。
@@ -74,11 +74,11 @@ func TruncateHTML(s string, max int) string {
 		return s
 	}
 	cut := TruncateRunes(s, max)
-	// 尾部若是 `<` 开头的残片（最后出现 `<` 之后没有 `>`），退回 `<` 之前。
+	// If the tail is a fragment starting with `<` (the last `<` has no following `>`), back off to before that `<`.
 	if lt := strings.LastIndex(cut, "<"); lt >= 0 && !strings.Contains(cut[lt:], ">") {
 		cut = cut[:lt]
 	}
-	// 尾部若是被切断的 HTML 实体（如 `&amp;` 被切成 `&amp`），同样要退回去。
+	// If the tail is a cut-off HTML entity (e.g. `&amp;` cut to `&amp`), back off as well.
 	// 实体残片在一个只认实体的解析器里可能让**整条消息**被拒收——一条超过
 	// 长度上限的汇总消息本来就常见，不值得为此丢掉整条通知。
 	if amp := strings.LastIndex(cut, "&"); amp >= 0 && !strings.Contains(cut[amp:], ";") {
@@ -133,7 +133,7 @@ func assetLine(assets []string, limit int) string {
 	if limit <= 0 || len(assets) <= limit {
 		return strings.Join(assets, "、")
 	}
-	return strings.Join(assets[:limit], "、") + " 等 " + itoa(len(assets)) + " 个"
+	return strings.Join(assets[:limit], ", ") + " and " + itoa(len(assets)) + " total"
 }
 
 // itoa 是 strconv.Itoa 的短别名，仅用于拼接展示文本，避免到处 import strconv。
