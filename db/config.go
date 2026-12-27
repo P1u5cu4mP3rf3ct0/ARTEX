@@ -758,16 +758,22 @@ func (d *DB) SeedPromptIfEmpty(agentID int64, tmpl string) error {
 	return err
 }
 
-// RefreshPromptIfChinese updates an agent's CURRENT prompt body to tmpl, but only
-// when that body still contains Chinese characters — a one-time i18n backfill for
-// DBs seeded before the prompts were translated. SeedPromptIfEmpty is first-insert
-// only, so a released DB keeps the old Chinese seed; this refreshes it in place
-// while leaving any user-translated/edited prompt (no CJK) untouched. No-op when
-// the agent has no current prompt or is not found.
+// RefreshPromptIfChinese moves an agent off its old Chinese built-in prompt. It acts
+// only when the current version was written by the system (never by a user) and
+// still contains Chinese, and it saves tmpl as a NEW version, so the previous text
+// stays in the history and can be restored. It is a one-time backfill for databases
+// seeded before the prompts were translated: SeedPromptIfEmpty is first-insert only.
 func (d *DB) RefreshPromptIfChinese(agentID int64, tmpl string) error {
-	_, err := d.Exec(`UPDATE agent_prompts SET template_text=$1
-		WHERE id=(SELECT current_prompt_id FROM agents WHERE id=$2)
-		  AND template_text ~ '[一-龥]'`, tmpl, agentID)
+	var stale bool
+	err := d.QueryRow(`SELECT p.updated_by='system' AND p.template_text ~ '[一-龥]'
+		FROM agents a JOIN agent_prompts p ON p.id=a.current_prompt_id WHERE a.id=$1`, agentID).Scan(&stale)
+	if err == sql.ErrNoRows || (err == nil && !stale) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = d.SavePrompt(agentID, tmpl, "built-in default (English)", "system")
 	return err
 }
 

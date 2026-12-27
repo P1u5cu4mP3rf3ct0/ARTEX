@@ -218,6 +218,7 @@ func refreshPromptsEnV1(pg *db.DB) {
 	seeds := agent.BuiltinPromptSeeds()
 	seeds["reporter"] = agent.ReporterDefaultPrompt
 	seeds[db.FindingRetestAgentKey] = agent.RetesterDefaultPrompt
+	ok := true
 	for key, tmpl := range seeds {
 		a, err := pg.GetAgentByKey(key)
 		if err != nil || a == nil {
@@ -225,9 +226,12 @@ func refreshPromptsEnV1(pg *db.DB) {
 		}
 		if err := pg.RefreshPromptIfChinese(a.ID, tmpl); err != nil {
 			log.Printf("[prompts] i18n refresh %s failed: %v", key, err)
+			ok = false
 		}
 	}
-	_ = pg.SetSetting("agent_prompts_en_v1", "done")
+	if ok { // on failure leave the flag unset so the next start retries
+		_ = pg.SetSetting("agent_prompts_en_v1", "done")
+	}
 }
 
 // wireTools seeds the built-in tool catalog (idempotent, first-insert only so page

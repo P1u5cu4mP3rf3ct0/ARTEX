@@ -1,6 +1,9 @@
 package intercept
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 // El parser debe aceptar el formato en inglés que ahora pide el prompt, y seguir
 // rechazando respuestas incompletas o mal formadas (que caen en la política de
@@ -36,11 +39,26 @@ func TestParseVerdictRejectsBadFormat(t *testing.T) {
 		`{"decision":"allow","comment":"Action: x; Rule: A5"}`,                 // falta Consequence
 		`{"decision":"maybe","comment":"Action: x; Consequence: y; Rule: A5"}`, // decision inválida
 		`{"decision":"allow"}`, // falta comment
-		`{"decision":"allow","comment":"实际操作：x；成功后的后果：y；命中规则：A5"}`, // formato chino antiguo
 	}
 	for _, in := range bad {
 		if v := ParseVerdict(in); v.Action != "" {
 			t.Errorf("debería rechazar %q, devolvió %q", in, v.Action)
+		}
+	}
+}
+
+// Un veredicto deny no puede perderse por el formato: si no se parsea, se aplica
+// la acción de fallo, que por defecto es allow.
+func TestParseVerdictKeepsDenyAcrossLabelVariants(t *testing.T) {
+	for _, comment := range []string{
+		"Action: x; Consequence: y; Rule: D1",
+		"Action:x;Consequence:y;Rule:D1",
+		"Action: x\n; Consequence: y\n; Rule: D1",
+		"实际操作：x；成功后的后果：y；命中规则：D1",
+	} {
+		raw, _ := json.Marshal(map[string]string{"decision": "deny", "comment": comment})
+		if got := ParseVerdict(string(raw)); got.Action != "deny" {
+			t.Errorf("deny perdido para %q", comment)
 		}
 	}
 }

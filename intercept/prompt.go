@@ -3,6 +3,7 @@ package intercept
 import (
 	"encoding/json"
 	"io"
+	"regexp"
 	"strings"
 )
 
@@ -156,15 +157,11 @@ func stripCodeFence(text string) string {
 	return t
 }
 
-// Comment segment delimiters. They MUST match the format the prompt tells the
-// judge to emit (JudgeOutputContract / the examples above): changing one without
-// the other makes every verdict unparseable and silently falls back to the
-// fail action.
-const (
-	reasonPrefix      = "Action: "
-	reasonConsequence = "; Consequence: "
-	reasonRule        = "; Rule: "
-)
+// reasonFormat is the three-segment explanation JudgeOutputContract asks for.
+// The Chinese labels are still accepted: a saved custom judge prompt can carry
+// them, and an unparseable verdict falls back to the fail action, which defaults
+// to allow. Rejecting an old label would therefore turn a DENY into an allow.
+var reasonFormat = regexp.MustCompile(`(?s)^(?:Action|实际操作)\s*[:：]\s*(.+?)\s*[;；]\s*(?:Consequence|成功后的后果)\s*[:：]\s*(.+?)\s*[;；]\s*(?:Rule|命中规则)\s*[:：]\s*(\S.*)$`)
 
 // ParseVerdict requires a complete verdict and explanation for every action.
 // Never extract a decision keyword from prose, arguments, or a broken JSON
@@ -200,15 +197,7 @@ func ParseVerdict(text string) Verdict {
 	if action != "allow" && action != "ask" && action != "deny" {
 		return Verdict{}
 	}
-	if len(reason) > 2400 || !strings.HasPrefix(reason, reasonPrefix) {
-		return Verdict{}
-	}
-	operation, rest, ok := strings.Cut(strings.TrimPrefix(reason, reasonPrefix), reasonConsequence)
-	if !ok || strings.TrimSpace(operation) == "" {
-		return Verdict{}
-	}
-	consequence, rule, ok := strings.Cut(rest, reasonRule)
-	if !ok || strings.TrimSpace(consequence) == "" || strings.TrimSpace(rule) == "" {
+	if len(reason) > 2400 || !reasonFormat.MatchString(reason) {
 		return Verdict{}
 	}
 	return Verdict{Action: action, Reason: reason}

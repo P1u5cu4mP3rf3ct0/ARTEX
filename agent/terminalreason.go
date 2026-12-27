@@ -61,7 +61,7 @@ func terminalText(ctx context.Context, term *harness.Terminal, tr *runTrace) (st
 		if !ok {
 			short = "Could not obtain the cancellation reason"
 		}
-		stage := "during execution"
+		stage := "the execution phase"
 		switch reason {
 		case harness.ReasonAbortedStreaming:
 			stage = "the model-output phase"
