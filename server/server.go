@@ -670,6 +670,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/update/rollback", s.updateRollback)
 	mux.HandleFunc("GET /api/update/stream", s.updateStream)
 
+	// MCP server (HTTP transport) lifecycle, driven from the System → MCP → Server
+	// page. Lets the UI start/stop the in-process MCP HTTP server and read live
+	// status. Behind the default JWT auth like the rest of /api/*.
+	mux.HandleFunc("GET /api/mcp/server", s.mcpServerStatus)
+	mux.HandleFunc("POST /api/mcp/server/start", s.mcpServerStart)
+	mux.HandleFunc("POST /api/mcp/server/stop", s.mcpServerStop)
+
 	mux.HandleFunc("GET /api/tasks", s.listTasks)
 	mux.HandleFunc("POST /api/tasks", s.createTask)
 	mux.HandleFunc("GET /api/task-categories", s.pgListTaskCategories)

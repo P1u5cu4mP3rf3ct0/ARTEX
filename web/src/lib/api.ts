@@ -232,9 +232,24 @@ function interceptPageQuery(page: number, size: number, filter: InterceptApprova
   return query.toString();
 }
 
+export interface MCPServerStatus {
+  running: boolean;
+  addr: string;
+  path: string;
+  tool_count: number;
+  has_token: boolean;
+  started_at: number;
+}
+
 export const api = {
   // 后端应用版本号（release 时由 ldflags 注入，默认 "dev"）。
   health: () => get<{ ok: boolean; service: string; version: string }>("/health"),
+
+  // ---- MCP server (HTTP transport, controlled from System → MCP → Server) ----
+  mcpServerStatus: () => get<MCPServerStatus>("/mcp/server"),
+  mcpServerStart: (addr: string, token: string) =>
+    post<MCPServerStatus>("/mcp/server/start", { addr, token }),
+  mcpServerStop: () => post<MCPServerStatus>("/mcp/server/stop"),
 
   // ---- auth ----
   authStatus: () => get<{ initialized: boolean }>("/auth/status"),

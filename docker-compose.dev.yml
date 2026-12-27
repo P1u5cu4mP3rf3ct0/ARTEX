@@ -35,6 +35,7 @@ services:
     ports:
       - "8787:8787"              # web UI
       - "127.0.0.1:8788:8788"    # proxy de grabación
+      - "127.0.0.1:8789:8789"    # MCP HTTP server (modo Server, arrancable desde la UI)
     volumes:
       - ./data:/app/data         # jwt.key, datos; persiste entre recreaciones
     restart: unless-stopped

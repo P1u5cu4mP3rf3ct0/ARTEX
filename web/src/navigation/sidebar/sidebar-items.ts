@@ -16,6 +16,7 @@ import {
   Plug,
   Radio,
   ScrollText,
+  Server,
   Settings2,
   ShieldAlert,
   Sparkles,
@@ -85,7 +86,15 @@ export const sidebarItems: NavGroup[] = [
     items: [
       { id: "llm", title: "LLM", url: "/system/llm", icon: Brain },
       { id: "agents", title: "Agent", url: "/system/agents", icon: Bot },
-      { id: "mcp", title: "MCP", url: "/system/mcp", icon: Plug },
+      {
+        id: "mcp",
+        title: "MCP",
+        icon: Plug,
+        subItems: [
+          { id: "mcp-client", title: "Client", url: "/system/mcp", icon: Plug },
+          { id: "mcp-server", title: "Server", url: "/system/mcp/server", icon: Server },
+        ],
+      },
       { id: "integrations", title: "Integraciones", url: "/system/integrations", icon: Boxes },
       { id: "skills", title: "Skill", url: "/system/skills", icon: Sparkles },
       { id: "tools", title: "Tool", url: "/system/tools", icon: Wrench },
