@@ -2106,7 +2106,7 @@ func (t *Traffic) Tools() []actool.CoreTool {
 			if len(data) == 0 {
 				return actool.Text(fmt.Sprintf("offset %d exceeds the content length (total %d bytes).", a.Offset, total)), nil
 			}
-			head := fmt.Sprintf("[offset=%d 本次=%d 总长=%d]\n", a.Offset, len(data), total)
+			head := fmt.Sprintf("[offset=%d this=%d total=%d]\n", a.Offset, len(data), total)
 			if isBinaryBody("", data) {
 				return actool.Text(head + "binary content; showing the first 512 bytes in hex:\n" + hex.EncodeToString(clipBytes(data, 512))), nil
 			}

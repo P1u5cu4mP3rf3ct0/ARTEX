@@ -40,13 +40,13 @@ func (splunkChannel) DestinationKeys() []string { return []string{"url"} }
 func (splunkChannel) Validate(cfg map[string]any) error {
 	raw := cfgString(cfg, "url")
 	if raw == "" {
-		return errors.New("缺少 HEC URL (url)")
+		return errors.New("Missing HEC URL (url)")
 	}
 	if err := validateHTTPURL(raw); err != nil {
-		return fmt.Errorf("HEC URL 无效: %w", err)
+		return fmt.Errorf("Invalid HEC URL: %w", err)
 	}
 	if cfgString(cfg, "token") == "" {
-		return errors.New("缺少 HEC token")
+		return errors.New("Missing HEC token")
 	}
 	return nil
 }
