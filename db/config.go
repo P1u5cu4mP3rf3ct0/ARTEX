@@ -758,6 +758,19 @@ func (d *DB) SeedPromptIfEmpty(agentID int64, tmpl string) error {
 	return err
 }
 
+// RefreshPromptIfChinese updates an agent's CURRENT prompt body to tmpl, but only
+// when that body still contains Chinese characters — a one-time i18n backfill for
+// DBs seeded before the prompts were translated. SeedPromptIfEmpty is first-insert
+// only, so a released DB keeps the old Chinese seed; this refreshes it in place
+// while leaving any user-translated/edited prompt (no CJK) untouched. No-op when
+// the agent has no current prompt or is not found.
+func (d *DB) RefreshPromptIfChinese(agentID int64, tmpl string) error {
+	_, err := d.Exec(`UPDATE agent_prompts SET template_text=$1
+		WHERE id=(SELECT current_prompt_id FROM agents WHERE id=$2)
+		  AND template_text ~ '[一-龥]'`, tmpl, agentID)
+	return err
+}
+
 // ResetPromptToDefault appends the code-default template as a new version and
 // points current at it — the explicit "恢复为内置默认" action.
 func (d *DB) ResetPromptToDefault(agentID int64, tmpl string) (int, error) {

@@ -204,6 +204,32 @@ func seedPrompts(pg *db.DB) {
 	}
 }
 
+// refreshPromptsEnV1 is a one-time i18n backfill. seedPrompts / seedReporterAgent
+// are first-insert-only, so DBs seeded before the agent prompts were translated
+// still hold the Chinese bodies. For each built-in plus the reporter/retester
+// agents, refresh the current prompt to the English code default, but only when it
+// is still Chinese (RefreshPromptIfChinese leaves user-edited prompts untouched).
+// Gated so it runs once. The retester agent is created lazily; if it does not exist
+// yet it is skipped here and simply seeds English on first use.
+func refreshPromptsEnV1(pg *db.DB) {
+	if v, _, _ := pg.GetSetting("agent_prompts_en_v1"); v == "done" {
+		return
+	}
+	seeds := agent.BuiltinPromptSeeds()
+	seeds["reporter"] = agent.ReporterDefaultPrompt
+	seeds[db.FindingRetestAgentKey] = agent.RetesterDefaultPrompt
+	for key, tmpl := range seeds {
+		a, err := pg.GetAgentByKey(key)
+		if err != nil || a == nil {
+			continue
+		}
+		if err := pg.RefreshPromptIfChinese(a.ID, tmpl); err != nil {
+			log.Printf("[prompts] i18n refresh %s failed: %v", key, err)
+		}
+	}
+	_ = pg.SetSetting("agent_prompts_en_v1", "done")
+}
+
 // wireTools seeds the built-in tool catalog (idempotent, first-insert only so page
 // edits survive restart) and wires the DB tools table into the agent runtime: at
 // tool-assembly time each built-in tool is filtered by its agent binding / enabled
