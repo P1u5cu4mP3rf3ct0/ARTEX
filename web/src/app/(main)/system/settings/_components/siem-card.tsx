@@ -50,7 +50,7 @@ export function SIEMCard() {
   const set = (k: keyof SIEMConfig, v: unknown) => setCfg((c) => ({ ...c, [k]: v }));
 
   return (
-    <Card>
+    <Card className="mb-4 break-inside-avoid md:mb-6">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <RadarIcon className="size-4" />

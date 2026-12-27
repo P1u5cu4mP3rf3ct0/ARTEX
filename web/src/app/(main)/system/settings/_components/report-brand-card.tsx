@@ -43,7 +43,7 @@ export function ReportBrandCard() {
   };
 
   return (
-    <Card>
+    <Card className="mb-4 break-inside-avoid md:mb-6">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <FileTextIcon className="size-4" />
