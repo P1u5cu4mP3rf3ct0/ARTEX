@@ -1635,11 +1635,8 @@ export interface FindingDetection {
 
 export interface TechniqueCoverage {
   technique: string;
-  total: number;
-  detected: number;
-  logged: number;
-  not_detected: number;
-  inconclusive: number;
+  findings: number;
+  detected: number; // findings the blue team detected or logged (had visibility)
 }
 
 export interface PurpleCoverage {

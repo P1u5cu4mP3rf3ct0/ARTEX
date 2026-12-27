@@ -1,16 +1,13 @@
 package server
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
 	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/secret"
-	"github.com/Autumn-27/artex/siem"
+	"github.com/Autumn-27/artex/purple"
 )
 
 // recordFindingDetection is the manual/assisted purple-team entry: record whether
@@ -142,67 +139,20 @@ func sortTechniqueCoverage(ts []TechniqueCoverage) {
 	}
 }
 
-// --- SIEM configuration (settings-backed) ---
-
-const settingSIEMConfig = "siem_config"
-
-// siemConfig is the stored SIEM connection + the SPL templates used to check a
-// finding. {host} in a template is replaced with the finding's target host. The
-// token is encrypted at rest and never returned to the UI.
-type siemConfig struct {
-	Kind        string `json:"kind"`
-	URL         string `json:"url"`
-	Token       string `json:"token,omitempty"`
-	Insecure    bool   `json:"insecure"`
-	AlertSearch string `json:"alert_search"` // optional; hits here => detected
-	EventSearch string `json:"event_search"` // optional; hits here => logged (default index=* {host})
-	LookbackMin int    `json:"lookback_min"`
-	WindowMin   int    `json:"window_min"`
-}
-
-func (s *Server) loadSIEMConfig() siemConfig {
-	var c siemConfig
-	if v, ok, _ := s.m.pg.GetSetting(settingSIEMConfig); ok && v != "" {
-		_ = json.Unmarshal([]byte(v), &c)
-		c.Token = secret.Dec(c.Token)
-	}
-	if c.LookbackMin == 0 {
-		c.LookbackMin = 5
-	}
-	if c.WindowMin == 0 {
-		c.WindowMin = 60
-	}
-	if c.EventSearch == "" {
-		c.EventSearch = "index=* {host}"
-	}
-	return c
-}
-
 // getSIEMConfig returns the SIEM config with the token masked (token_set only).
 func (s *Server) getSIEMConfig(w http.ResponseWriter, r *http.Request) {
-	c := s.loadSIEMConfig()
-	writeJSON(w, 200, map[string]any{
-		"kind": c.Kind, "url": c.URL, "insecure": c.Insecure,
-		"alert_search": c.AlertSearch, "event_search": c.EventSearch,
-		"lookback_min": c.LookbackMin, "window_min": c.WindowMin,
-		"token_set": c.Token != "",
-	})
+	writeJSON(w, 200, purple.LoadSIEMConfig(s.m.pg).Masked())
 }
 
 // putSIEMConfig saves the SIEM config. An empty token keeps the stored one (the UI
 // never sees it); a new token is encrypted at rest.
 func (s *Server) putSIEMConfig(w http.ResponseWriter, r *http.Request) {
-	var in siemConfig
+	var in purple.SIEMConfig
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeErr(w, 400, err.Error())
 		return
 	}
-	if strings.TrimSpace(in.Token) == "" {
-		in.Token = s.loadSIEMConfig().Token // preserve existing on empty
-	}
-	in.Token = secret.Enc(in.Token)
-	raw, _ := json.Marshal(in)
-	if err := s.m.pg.SetSetting(settingSIEMConfig, string(raw)); err != nil {
+	if err := purple.SaveSIEMConfig(s.m.pg, in); err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
@@ -240,90 +190,11 @@ func (s *Server) checkFindingDetection(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "finding not found")
 		return
 	}
-	fd := s.runDetectionCheck(r.Context(), f)
+	fd := purple.CheckFinding(r.Context(), s.m.pg, f)
 	newID, err := s.evidenceStore().RecordDetection(r.Context(), fd)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
 	writeJSON(w, 200, map[string]any{"id": newID, "status": fd.Status, "note": fd.Note})
-}
-
-// runDetectionCheck is the SIEM logic, split out so it is testable: no config or
-// no target host => inconclusive; an alert-search hit => detected; an event-search
-// hit => logged; nothing => not_detected; a query error => inconclusive.
-func (s *Server) runDetectionCheck(ctx context.Context, f *db.DBFinding) db.FindingDetection {
-	fd := db.FindingDetection{FindingID: f.ID, Source: "splunk", Status: db.DetectionInconclusive}
-	cfg := s.loadSIEMConfig()
-	if cfg.URL == "" {
-		fd.Note = "no SIEM configured (System settings > Purple team)"
-		return fd
-	}
-	host := s.findingHost(f)
-	if host == "" {
-		fd.Note = "finding has no resolvable target host to search for"
-		return fd
-	}
-	q := siem.NewSplunk(siem.Config{Kind: "splunk", URL: cfg.URL, Token: cfg.Token, Insecure: cfg.Insecure})
-	earliest := f.CreatedAt.Add(-time.Duration(cfg.LookbackMin) * time.Minute)
-	latest := f.CreatedAt.Add(time.Duration(cfg.WindowMin) * time.Minute)
-	sub := func(tmpl string) string { return strings.ReplaceAll(tmpl, "{host}", host) }
-
-	if strings.TrimSpace(cfg.AlertSearch) != "" {
-		if h, err := q.Search(ctx, sub(cfg.AlertSearch), earliest, latest); err != nil {
-			fd.Note = "alert search failed: " + err.Error()
-			return fd
-		} else if h.Count > 0 {
-			fd.Status, fd.Query = db.DetectionDetected, sub(cfg.AlertSearch)
-			setDetTime(&fd, h)
-			fd.Note = "SIEM alert matched the finding window"
-			return fd
-		}
-	}
-	h, err := q.Search(ctx, sub(cfg.EventSearch), earliest, latest)
-	if err != nil {
-		fd.Note = "event search failed: " + err.Error()
-		return fd
-	}
-	fd.Query = sub(cfg.EventSearch)
-	if h.Count > 0 {
-		fd.Status = db.DetectionLogged
-		setDetTime(&fd, h)
-		fd.Note = "raw events present, no alert matched"
-	} else {
-		fd.Status = db.DetectionNotDetected
-		fd.Note = "no events in the SIEM for this host and window"
-	}
-	return fd
-}
-
-func setDetTime(fd *db.FindingDetection, h siem.Hits) {
-	if h.HasTime {
-		t := h.First
-		fd.DetectedAt = &t
-	}
-}
-
-// findingHost derives a SIEM-searchable target from a finding: the host of its
-// first anchored asset (domain / IP / URL host). Empty when none is resolvable.
-func (s *Server) findingHost(f *db.DBFinding) string {
-	assets := s.resolveAssetIDs(f.AssetIDs)
-	for _, id := range f.AssetIDs {
-		a := assets[id]
-		if a == nil {
-			continue
-		}
-		if a.Domain != "" {
-			return a.Domain
-		}
-		if a.IP != "" {
-			return a.IP
-		}
-		if a.URL != "" {
-			if u, err := url.Parse(a.URL); err == nil && u.Hostname() != "" {
-				return u.Hostname()
-			}
-		}
-	}
-	return ""
 }

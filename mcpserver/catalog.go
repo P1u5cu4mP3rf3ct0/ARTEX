@@ -91,6 +91,9 @@ func BuildCatalog(d *db.DB, tr *traffic.Traffic) []Tool {
 		getFindingTool(d),
 		reportFindingTool(d),
 		setFindingStatusTool(d),
+		// Purple team — cobertura de detección
+		recordDetectionTool(d),
+		checkDetectionTool(d),
 		// Evidencia (lectura del binding finding↔tráfico)
 		getFindingTrafficTool(d),
 		// Tráfico — lectura

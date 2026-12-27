@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/Autumn-27/artex/db"
+	"github.com/Autumn-27/artex/purple"
 )
 
 // fakeSplunk returns a Splunk export stream with `events` result rows.
@@ -48,15 +49,15 @@ func TestRunDetectionCheckClassifies(t *testing.T) {
 	}
 
 	// No SIEM configured -> inconclusive.
-	if fd := s.runDetectionCheck(context.Background(), f); fd.Status != db.DetectionInconclusive {
+	if fd := purple.CheckFinding(context.Background(), pg, f); fd.Status != db.DetectionInconclusive {
 		t.Fatalf("no-config: status=%s want inconclusive", fd.Status)
 	}
 
 	// Events present, no alert search -> logged.
 	events := fakeSplunk(t, 3)
 	defer events.Close()
-	saveSIEM(t, s, siemConfig{URL: events.URL, EventSearch: "index=* {host}"})
-	fd := s.runDetectionCheck(context.Background(), f)
+	saveSIEM(t, s, purple.SIEMConfig{URL: events.URL, EventSearch: "index=* {host}"})
+	fd := purple.CheckFinding(context.Background(), pg, f)
 	if fd.Status != db.DetectionLogged {
 		t.Fatalf("events: status=%s want logged (note=%s)", fd.Status, fd.Note)
 	}
@@ -65,16 +66,16 @@ func TestRunDetectionCheckClassifies(t *testing.T) {
 	}
 
 	// Alert search hits -> detected takes precedence over logged.
-	saveSIEM(t, s, siemConfig{URL: events.URL, AlertSearch: "index=notable {host}", EventSearch: "index=* {host}"})
-	if fd := s.runDetectionCheck(context.Background(), f); fd.Status != db.DetectionDetected {
+	saveSIEM(t, s, purple.SIEMConfig{URL: events.URL, AlertSearch: "index=notable {host}", EventSearch: "index=* {host}"})
+	if fd := purple.CheckFinding(context.Background(), pg, f); fd.Status != db.DetectionDetected {
 		t.Fatalf("alert: status=%s want detected", fd.Status)
 	}
 
 	// No events -> not_detected.
 	empty := fakeSplunk(t, 0)
 	defer empty.Close()
-	saveSIEM(t, s, siemConfig{URL: empty.URL, EventSearch: "index=* {host}"})
-	if fd := s.runDetectionCheck(context.Background(), f); fd.Status != db.DetectionNotDetected {
+	saveSIEM(t, s, purple.SIEMConfig{URL: empty.URL, EventSearch: "index=* {host}"})
+	if fd := purple.CheckFinding(context.Background(), pg, f); fd.Status != db.DetectionNotDetected {
 		t.Fatalf("empty: status=%s want not_detected", fd.Status)
 	}
 }
@@ -84,7 +85,7 @@ func TestSIEMConfigTokenMaskedAndPreserved(t *testing.T) {
 	s := &Server{m: &Manager{pg: pg}}
 
 	// Save with a token.
-	body, _ := json.Marshal(siemConfig{URL: "https://splunk:8089", Token: "secret-tok"})
+	body, _ := json.Marshal(purple.SIEMConfig{URL: "https://splunk:8089", Token: "secret-tok"})
 	req := httptest.NewRequest("PUT", "/api/purple/siem", strings.NewReader(string(body)))
 	rec := httptest.NewRecorder()
 	s.putSIEMConfig(rec, req)
@@ -101,10 +102,10 @@ func TestSIEMConfigTokenMaskedAndPreserved(t *testing.T) {
 	}
 
 	// Re-save with an empty token: the stored one is preserved, still usable.
-	body2, _ := json.Marshal(siemConfig{URL: "https://splunk:8089", EventSearch: "x"})
+	body2, _ := json.Marshal(purple.SIEMConfig{URL: "https://splunk:8089", EventSearch: "x"})
 	req2 := httptest.NewRequest("PUT", "/api/purple/siem", strings.NewReader(string(body2)))
 	s.putSIEMConfig(httptest.NewRecorder(), req2)
-	if tok := s.loadSIEMConfig().Token; tok != "secret-tok" {
+	if tok := purple.LoadSIEMConfig(pg).Token; tok != "secret-tok" {
 		t.Fatalf("token not preserved on empty update: %q", tok)
 	}
 }
@@ -142,10 +143,10 @@ func TestPurpleCoverageAggregates(t *testing.T) {
 	}
 }
 
-func saveSIEM(t *testing.T, s *Server, c siemConfig) {
+func saveSIEM(t *testing.T, s *Server, c purple.SIEMConfig) {
 	t.Helper()
 	raw, _ := json.Marshal(c)
-	if err := s.m.pg.SetSetting(settingSIEMConfig, string(raw)); err != nil {
+	if err := s.m.pg.SetSetting(purple.SettingSIEMConfig, string(raw)); err != nil {
 		t.Fatal(err)
 	}
 }

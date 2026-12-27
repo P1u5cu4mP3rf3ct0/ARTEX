@@ -26,7 +26,9 @@ export function SIEMCard() {
     api
       .getSIEMConfig()
       .then((c) => setCfg(c))
-      .catch(() => {})
+      .catch(() => {
+        // No SIEM configured yet is fine; start from an empty form.
+      })
       .finally(() => setLoaded(true));
   }, []);
 
