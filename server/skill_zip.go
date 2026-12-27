@@ -46,14 +46,14 @@ var zipMethodNames = map[uint16]string{
 	zipMethodJPEG:      "JPEG",
 	zipMethodWavPack:   "WavPack",
 	zipMethodPPMd:      "PPMd",
-	zipMethodAES:       "AES 加密",
+	zipMethodAES:       "AES encrypted",
 }
 
 func zipMethodName(m uint16) string {
 	if n, ok := zipMethodNames[m]; ok {
 		return n
 	}
-	return "未知"
+	return "unknown"
 }
 
 // newSkillZipReader parses an uploaded archive and registers the extra decompressors

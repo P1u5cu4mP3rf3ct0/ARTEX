@@ -15,19 +15,19 @@ import (
 func AssetInterceptKindLabel(kind string) string {
 	switch kind {
 	case "exact_domain":
-		return "域名(全等)"
+		return "domain (exact)"
 	case "exact_ip":
-		return "IP(全等)"
+		return "IP (exact)"
 	case "exact_url":
-		return "URL(全等)"
+		return "URL (exact)"
 	case "fuzzy_domain":
-		return "域名(模糊)"
+		return "domain (fuzzy)"
 	case "fuzzy_ip":
-		return "IP(模糊)"
+		return "IP (fuzzy)"
 	case "fuzzy_url":
-		return "URL(模糊)"
+		return "URL (fuzzy)"
 	case "cidr":
-		return "CIDR 网段"
+		return "CIDR range"
 	}
 	return kind
 }
@@ -188,7 +188,7 @@ func EvaluateAssetGate(blockRules, allowRules []AssetInterceptRule, domains, ips
 	}
 	if hasEnabledRule(allowRules) {
 		if _, _, ok := MatchAssetInterceptRules(allowRules, domains, ips, urls); !ok {
-			return AssetGateDecision{Allowed: false, Reason: "不在任务允许(白名单)范围内，不允许测试"}
+			return AssetGateDecision{Allowed: false, Reason: "not within the task allowed (whitelist) scope; testing not permitted"}
 		}
 	}
 	return AssetGateDecision{Allowed: true}
