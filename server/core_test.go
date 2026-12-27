@@ -23,8 +23,13 @@ func TestCoreTaskLifecyclePG(t *testing.T) {
 		t.Skipf("postgres unavailable (%v) — skipping", err)
 	}
 	defer m.Close()
+	// The lifecycle below needs the engine running (it seeds goal nodes), so use a
+	// live context — but cancel it before m.Close() (defers run LIFO) so background
+	// workers stop before the DB closes and before TempDir cleanup.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	td := t.TempDir()
-	s := New(context.Background(), m, td, td, td)
+	s := New(ctx, m, td, td, td)
 	h := s.Handler()
 	tok, err := signJWT(s.jwtKey)
 	if err != nil {
