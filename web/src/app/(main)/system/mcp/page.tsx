@@ -20,6 +20,7 @@ import {
   SheetDescription,
 } from "@/components/ui/sheet";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { api } from "@/lib/api";
 import type { MCPServer, MCPTool, Agent } from "@/lib/types";
 
@@ -43,7 +44,7 @@ const emptyForm: FormState = {
   insecure: false,
 };
 
-export default function MCPPage() {
+function MCPClientPanel() {
   const [servers, setServers] = React.useState<MCPServer[]>([]);
   const [agents, setAgents] = React.useState<Agent[]>([]);
   const [visibility, setVisibility] = React.useState<Record<number, string[]>>({});
@@ -361,11 +362,6 @@ export default function MCPPage() {
 
   return (
     <div className="flex flex-1 flex-col gap-4 md:gap-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">MCP</h1>
-        <p className="text-muted-foreground text-sm">External MCP Tool Server · Visible per Agent authorization</p>
-      </div>
-
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <button
           type="button"
@@ -477,6 +473,138 @@ export default function MCPPage() {
           )}
         </SheetContent>
       </Sheet>
+    </div>
+  );
+}
+
+// --- Server mode: expose ARTEX as an MCP server driven by Claude Code ---------
+function CodeBlock({ children }: { children: string }) {
+  return (
+    <pre className="bg-muted/50 text-foreground/90 overflow-x-auto rounded-lg border p-3 text-xs leading-relaxed whitespace-pre">
+      {children}
+    </pre>
+  );
+}
+
+function MCPServerPanel() {
+  return (
+    <div className="flex flex-col gap-4">
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Use your Claude subscription — no API key</CardTitle>
+        </CardHeader>
+        <CardContent className="text-muted-foreground space-y-2 text-sm">
+          <p>
+            In server mode ARTEX exposes its engagement tools over MCP and{" "}
+            <span className="text-foreground font-medium">Claude Code is the agent</span>, driven by your
+            Claude Pro/Max subscription. No API key, within the terms of use.
+          </p>
+          <p>
+            Sign in once with your subscription, declare the ARTEX server in Claude Code, and run an
+            engagement from there.
+          </p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">1 · Sign in to Claude Code</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-2 text-sm">
+          <CodeBlock>{`claude auth login     # choose your Claude account (Pro/Max)
+claude auth status    # confirm you are signed in`}</CodeBlock>
+          <p className="text-muted-foreground">
+            Make sure <code>ANTHROPIC_API_KEY</code> is not set in the environment, or Claude Code would
+            use paid API instead of your subscription.
+          </p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">2 · Declare the ARTEX MCP server</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3 text-sm">
+          <div>
+            <p className="mb-1 font-medium">Running ARTEX in Docker (this dev stack):</p>
+            <CodeBlock>{`{
+  "mcpServers": {
+    "artex": {
+      "command": "docker",
+      "args": ["compose","-f","docker-compose.dev.yml","exec","-T",
+               "artex","/app/artex","serve-mcp","--stdio"]
+    }
+  }
+}`}</CodeBlock>
+          </div>
+          <div>
+            <p className="mb-1 font-medium">Running the artex binary directly (stdio):</p>
+            <CodeBlock>{`{ "mcpServers": { "artex": {
+  "command": "artex",
+  "args": ["serve-mcp","--stdio","--pg","$ARTEX_PG_DSN"]
+} } }`}</CodeBlock>
+          </div>
+          <div>
+            <p className="mb-1 font-medium">Remote / HTTP transport (optional):</p>
+            <CodeBlock>{`# start the HTTP server (bearer optional)
+artex serve-mcp --http 127.0.0.1:8789 --token <TOKEN>
+
+# client config
+{ "mcpServers": { "artex": {
+  "type": "http",
+  "url": "http://127.0.0.1:8789/mcp",
+  "headers": { "Authorization": "Bearer <TOKEN>" }
+} } }`}</CodeBlock>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">3 · Run it</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-2 text-sm">
+          <p className="text-muted-foreground">In Claude Code, point it at a target in scope and let it work:</p>
+          <CodeBlock>{`> Call graph_overview and show me the engagement state.
+> Audit 10.0.0.0/24 (authorized, ticket SEC-1234), starting with recon.`}</CodeBlock>
+          <p className="text-muted-foreground">
+            Claude plans and calls the tools; ARTEX executes, records assets and findings with traffic
+            evidence, and keeps coverage. The panel and findings here update live.
+          </p>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+export default function MCPPage() {
+  const [mode, setMode] = React.useState<"client" | "server">("client");
+  return (
+    <div className="flex flex-1 flex-col gap-4 md:gap-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight">MCP</h1>
+          <p className="text-muted-foreground text-sm">
+            {mode === "client"
+              ? "Client · consume external MCP tool servers (visible per agent authorization)"
+              : "Server · expose ARTEX to Claude Code using your subscription (no API key)"}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Label htmlFor="mcp-mode" className="text-muted-foreground text-sm">
+            Mode
+          </Label>
+          <NativeSelect
+            id="mcp-mode"
+            value={mode}
+            onChange={(e) => setMode(e.target.value as "client" | "server")}
+          >
+            <NativeSelectOption value="client">Client — use external MCP servers</NativeSelectOption>
+            <NativeSelectOption value="server">Server — connect Claude (no API key)</NativeSelectOption>
+          </NativeSelect>
+        </div>
+      </div>
+      {mode === "client" ? <MCPClientPanel /> : <MCPServerPanel />}
     </div>
   );
 }
