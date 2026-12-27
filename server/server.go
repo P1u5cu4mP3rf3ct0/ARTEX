@@ -840,6 +840,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/notify/deliveries/{id}/retry", s.notifyRetryDelivery)
 	mux.HandleFunc("POST /api/settings/web-search/test", s.testWebSearch)
 	mux.HandleFunc("GET /api/report", s.getReport)
+	mux.HandleFunc("GET /api/report/brand", s.getReportBrand)
+	mux.HandleFunc("PUT /api/report/brand", s.putReportBrand)
+	mux.HandleFunc("GET /api/report/delta", s.getReportDelta)
 	mux.HandleFunc("GET /api/chat/mentions", s.searchChatMentions)
 	mux.HandleFunc("POST /api/chat", s.chat)
 	mux.HandleFunc("POST /api/chat/upload", s.chatUpload) // 方式1 文件上传:落到会话/任务工作目录 uploads/
@@ -3903,13 +3906,24 @@ func (s *Server) getReport(w http.ResponseWriter, r *http.Request) {
 			counts[ty] = len(ns)
 		}
 	}
-	md := report.Markdown(report.Input{
-		Title: t.Description, Goal: t.Goal, GeneratedAt: time.Now(),
+	seen, checked := s.taskDetectionStats(t.ID)
+	in := report.Input{
+		Title: t.Description, Goal: t.Goal, Scope: t.Goal, GeneratedAt: time.Now(),
 		AssetCounts: counts, Findings: findings,
-	})
+		Brand:             s.loadReportBrand(),
+		InjectionAttempts: t.Guard.InjectionCount(),
+		DetectionsSeen:    seen,
+		DetectionsChecked: checked,
+	}
+	if r.URL.Query().Get("format") == "html" {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(200)
+		_, _ = w.Write([]byte(report.HTML(in)))
+		return
+	}
 	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 	w.WriteHeader(200)
-	_, _ = w.Write([]byte(md))
+	_, _ = w.Write([]byte(report.Markdown(in)))
 }
 
 func (s *Server) getAudit(w http.ResponseWriter, r *http.Request) {

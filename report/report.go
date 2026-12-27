@@ -20,6 +20,12 @@ type Input struct {
 	GeneratedAt time.Time
 	AssetCounts map[string]int
 	Findings    []*db.Node
+	// Optional deliverable metadata — used by the HTML report, ignored by SARIF.
+	Brand             Brand
+	Scope             string // target/scope description for the cover page
+	InjectionAttempts int    // prompt-injection attempts flagged by the platform
+	DetectionsSeen    int    // findings the blue team detected or logged (purple team)
+	DetectionsChecked int    // findings with a detection verdict
 }
 
 type findingView struct {
@@ -70,8 +76,13 @@ func Markdown(in Input) string {
 	fmt.Fprintf(&b, "- **Generated at**: %s\n\n", in.GeneratedAt.Format("2006-01-02 15:04:05"))
 
 	// summary
-	fmt.Fprintf(&b, "## Summary\n\n")
-	fmt.Fprintf(&b, "- Confirmed findings: **%d**\n", len(views))
+	sum := summaryFromViews(views, in)
+	fmt.Fprintf(&b, "## Executive summary\n\n%s\n\n", sum.Posture)
+	fmt.Fprintf(&b, "- Confirmed findings: **%d**", len(views))
+	if parts := severityBreakdown(sum); parts != "" {
+		fmt.Fprintf(&b, " (%s)", parts)
+	}
+	b.WriteString("\n")
 	fmt.Fprintf(&b, "- Assets: ")
 	var types []string
 	for t := range in.AssetCounts {
@@ -113,4 +124,15 @@ func nz(s, d string) string {
 		return d
 	}
 	return s
+}
+
+// severityBreakdown renders "2 critical, 3 high" from a summary, in severity order.
+func severityBreakdown(s ExecSummary) string {
+	var parts []string
+	for _, sev := range severityOrder {
+		if n := s.BySeverity[sev]; n > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", n, sev))
+		}
+	}
+	return strings.Join(parts, ", ")
 }

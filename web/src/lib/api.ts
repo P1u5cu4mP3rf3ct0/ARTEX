@@ -107,6 +107,8 @@ import type {
   FindingDetection,
   PurpleCoverage,
   SIEMConfig,
+  ReportBrand,
+  DeltaReport,
 } from "@/lib/types";
 
 function getToken(): string | null {
@@ -902,6 +904,19 @@ export const api = {
     if (!r.ok) throw new Error(`report: ${r.status}`);
     return r.text();
   },
+  reportHtml: async (task?: string) => {
+    const token = getToken();
+    const sep = tq(task) ? `${tq(task)}&` : "?";
+    const r = await fetch(`/api/report${sep}format=html`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!r.ok) throw new Error(`report: ${r.status}`);
+    return r.text();
+  },
+  reportDelta: (task: string, baseline: string) =>
+    get<DeltaReport>(`/report/delta?task=${encodeURIComponent(task)}&baseline=${encodeURIComponent(baseline)}`),
+  getReportBrand: () => get<ReportBrand>("/report/brand"),
+  putReportBrand: (b: ReportBrand) => put<ReportBrand>("/report/brand", b),
   chatMentions: (kind: string, query: string, signal?: AbortSignal, cursor = "") =>
     http<{ items: ChatMention[]; next_cursor?: string }>(
       `/chat/mentions?${new URLSearchParams({ kind, q: query, cursor })}`,

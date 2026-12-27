@@ -1667,3 +1667,27 @@ export interface SIEMConfig {
   window_min?: number;
   token_set?: boolean;
 }
+
+export interface ReportBrand {
+  org_name?: string;
+  client_name?: string;
+  accent?: string;
+  logo_url?: string;
+}
+
+export interface DeltaItem {
+  status: "new" | "persisting" | "fixed";
+  key: string;
+  name: string;
+  vuln_class: string;
+  severity: string;
+  cvss_score: number;
+}
+
+export interface DeltaReport {
+  generated_at: string;
+  new: DeltaItem[];
+  persisting: DeltaItem[];
+  fixed: DeltaItem[];
+  counts: { New: number; Persisting: number; Fixed: number };
+}

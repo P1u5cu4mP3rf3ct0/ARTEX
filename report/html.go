@@ -1,0 +1,205 @@
+package report
+
+import (
+	"fmt"
+	"html"
+	"sort"
+	"strings"
+	"time"
+)
+
+// HTML renders a self-contained, print-ready deliverable report: a cover page,
+// an executive summary, and the findings detail, with @page/print CSS so the
+// client saves it straight to PDF from the browser. No external assets, no
+// server-side PDF toolchain — the one dependency-free path that works on any
+// deployment.
+func HTML(in Input) string {
+	views := make([]findingView, 0, len(in.Findings))
+	for _, n := range in.Findings {
+		views = append(views, parseFinding(n))
+	}
+	views = dedupeViews(views)
+	sum := summaryFromViews(views, in)
+	accent := in.Brand.accent()
+	gen := in.GeneratedAt
+	if gen.IsZero() {
+		gen = time.Now()
+	}
+
+	var b strings.Builder
+	w := func(format string, a ...any) { fmt.Fprintf(&b, format, a...) }
+
+	w("<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\n")
+	w("<title>%s — Security Assessment Report</title>\n", esc(nz(in.Brand.ClientName, nz(in.Title, "Security Assessment"))))
+	w("<style>%s</style>\n", reportCSS(accent))
+	w("</head><body>\n")
+
+	// --- Cover ---
+	w("<section class=\"cover\">\n")
+	if in.Brand.LogoURL != "" {
+		w("<img class=\"logo\" src=\"%s\" alt=\"logo\">\n", esc(in.Brand.LogoURL))
+	}
+	w("<div class=\"cover-kicker\">Security Assessment Report</div>\n")
+	w("<h1 class=\"cover-title\">%s</h1>\n", esc(nz(in.Title, "Penetration Test")))
+	if sc := nz(in.Scope, in.Goal); sc != "" {
+		w("<p class=\"cover-scope\">Scope: %s</p>\n", esc(sc))
+	}
+	w("<dl class=\"cover-meta\">\n")
+	if in.Brand.ClientName != "" {
+		w("<dt>Prepared for</dt><dd>%s</dd>\n", esc(in.Brand.ClientName))
+	}
+	w("<dt>Prepared by</dt><dd>%s</dd>\n", esc(nz(in.Brand.OrgName, "ARTEX")))
+	w("<dt>Date</dt><dd>%s</dd>\n", esc(gen.Format("2 January 2006")))
+	w("</dl>\n")
+	w("<div class=\"cover-confidential\">Confidential — contains sensitive security findings</div>\n")
+	w("</section>\n")
+
+	// --- Executive summary ---
+	w("<section class=\"page\">\n<h2>Executive summary</h2>\n")
+	w("<p class=\"posture\">%s</p>\n", esc(sum.Posture))
+	// severity distribution
+	w("<div class=\"sev-grid\">\n")
+	for _, sev := range severityOrder {
+		w("<div class=\"sev-card sev-%s\"><div class=\"sev-n\">%d</div><div class=\"sev-l\">%s</div></div>\n", sev, sum.BySeverity[sev], title(sev))
+	}
+	w("</div>\n")
+	// stat line
+	var stats []string
+	if sum.MaxCVSS > 0 {
+		stats = append(stats, fmt.Sprintf("Highest CVSS: <strong>%.1f</strong>", sum.MaxCVSS))
+	}
+	if len(sum.Techniques) > 0 {
+		stats = append(stats, fmt.Sprintf("ATT&CK techniques: <strong>%d</strong>", len(sum.Techniques)))
+	}
+	if sum.DetChecked > 0 {
+		stats = append(stats, fmt.Sprintf("Blue-team visibility: <strong>%d/%d</strong>", sum.DetSeen, sum.DetChecked))
+	}
+	if sum.Injections > 0 {
+		stats = append(stats, fmt.Sprintf("Prompt-injection attempts neutralized: <strong>%d</strong>", sum.Injections))
+	}
+	if len(stats) > 0 {
+		w("<p class=\"stats\">%s</p>\n", strings.Join(stats, " &nbsp;·&nbsp; "))
+	}
+	// top findings table
+	if len(sum.Top) > 0 {
+		w("<h3>Key findings</h3>\n<table class=\"top\"><thead><tr><th>#</th><th>Severity</th><th>Finding</th><th>CVSS</th></tr></thead><tbody>\n")
+		for i, f := range sum.Top {
+			cvss := "—"
+			if f.CVSSScore > 0 {
+				cvss = fmt.Sprintf("%.1f", f.CVSSScore)
+			}
+			w("<tr><td>%d</td><td><span class=\"pill sev-%s\">%s</span></td><td>%s</td><td>%s</td></tr>\n",
+				i+1, lsev(f.Severity), title(nz(f.Severity, "info")), esc(nz(f.Name, f.VulnClass)), cvss)
+		}
+		w("</tbody></table>\n")
+	}
+	if len(sum.Techniques) > 0 {
+		w("<p class=\"tech\"><strong>ATT&CK coverage:</strong> %s</p>\n", esc(strings.Join(sum.Techniques, ", ")))
+	}
+	w("</section>\n")
+
+	// --- Findings detail ---
+	w("<section class=\"page\">\n<h2>Findings</h2>\n")
+	if len(views) == 0 {
+		w("<p><em>No findings were confirmed during this assessment.</em></p>\n")
+	} else {
+		fs := append([]findingView(nil), views...)
+		sort.SliceStable(fs, func(i, j int) bool { return sevRank[fs[i].Severity] < sevRank[fs[j].Severity] })
+		for i, f := range fs {
+			w("<article class=\"finding\">\n")
+			w("<h3><span class=\"pill sev-%s\">%s</span> %d. %s</h3>\n", lsev(f.Severity), title(nz(f.Severity, "info")), i+1, esc(nz(f.Name, nz(f.VulnClass, "Uncategorized"))))
+			var meta []string
+			if f.CVSSScore > 0 {
+				meta = append(meta, fmt.Sprintf("CVSS %.1f", f.CVSSScore))
+			}
+			if f.CVSSVector != "" {
+				meta = append(meta, esc(f.CVSSVector))
+			}
+			if f.CWE != "" {
+				meta = append(meta, esc(f.CWE))
+			}
+			if len(f.ATTACK) > 0 {
+				meta = append(meta, "ATT&CK "+esc(strings.Join(f.ATTACK, ", ")))
+			}
+			if len(meta) > 0 {
+				w("<p class=\"meta\">%s</p>\n", strings.Join(meta, " · "))
+			}
+			if f.Summary != "" {
+				w("<p>%s</p>\n", esc(f.Summary))
+			}
+			if f.PoC != "" {
+				w("<pre class=\"poc\">%s</pre>\n", esc(f.PoC))
+			}
+			w("</article>\n")
+		}
+	}
+	w("</section>\n")
+
+	w("<footer class=\"foot\">Generated by %s · %s</footer>\n", esc(nz(in.Brand.OrgName, "ARTEX")), esc(gen.Format("2006-01-02 15:04")))
+	w("</body></html>\n")
+	return b.String()
+}
+
+func esc(s string) string { return html.EscapeString(s) }
+
+func title(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+// lsev normalizes a severity to one of the known css classes.
+func lsev(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if _, ok := sevRank[s]; !ok || s == "" {
+		return "low"
+	}
+	return s
+}
+
+func reportCSS(accent string) string {
+	return strings.ReplaceAll(`
+:root{--accent:__ACCENT__;--ink:#1a1a1a;--muted:#6b7280;--line:#e5e7eb;}
+*{box-sizing:border-box}
+html{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--ink);margin:0}
+h1,h2,h3{line-height:1.25}
+section{padding:40px 56px}
+.cover{min-height:100vh;display:flex;flex-direction:column;justify-content:center;border-top:10px solid var(--accent)}
+.logo{max-height:64px;max-width:240px;margin-bottom:32px}
+.cover-kicker{text-transform:uppercase;letter-spacing:.18em;color:var(--accent);font-weight:700;font-size:13px}
+.cover-title{font-size:40px;margin:12px 0 8px}
+.cover-scope{color:var(--muted);font-size:16px;margin:0 0 32px}
+.cover-meta{display:grid;grid-template-columns:auto 1fr;gap:6px 24px;max-width:460px;margin:0}
+.cover-meta dt{color:var(--muted);text-transform:uppercase;font-size:11px;letter-spacing:.08em;align-self:center}
+.cover-meta dd{margin:0;font-weight:600}
+.cover-confidential{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:12px}
+.page{border-top:1px solid var(--line)}
+h2{font-size:24px;border-bottom:2px solid var(--accent);padding-bottom:6px;display:inline-block}
+.posture{font-size:15px}
+.sev-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:20px 0}
+.sev-card{border:1px solid var(--line);border-radius:10px;padding:16px;text-align:center}
+.sev-n{font-size:30px;font-weight:800}
+.sev-l{text-transform:uppercase;font-size:11px;letter-spacing:.08em;color:var(--muted)}
+.sev-critical{border-color:#dc2626}.sev-critical .sev-n{color:#dc2626}
+.sev-high{border-color:#ea580c}.sev-high .sev-n{color:#ea580c}
+.sev-medium{border-color:#d97706}.sev-medium .sev-n{color:#d97706}
+.sev-low{border-color:#2563eb}.sev-low .sev-n{color:#2563eb}
+.stats{color:var(--muted)}
+table.top{width:100%;border-collapse:collapse;margin:12px 0}
+table.top th,table.top td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);font-size:13px}
+table.top th{color:var(--muted);text-transform:uppercase;font-size:11px;letter-spacing:.06em}
+.pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;color:#fff}
+.pill.sev-critical{background:#dc2626}.pill.sev-high{background:#ea580c}.pill.sev-medium{background:#d97706}.pill.sev-low{background:#2563eb}
+.tech{color:var(--muted);font-size:13px}
+.finding{border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin:16px 0;break-inside:avoid}
+.finding h3{margin:0 0 8px;font-size:17px;display:flex;gap:10px;align-items:center}
+.meta{color:var(--muted);font-size:12px;margin:0 0 8px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.poc{background:#0f172a;color:#e2e8f0;padding:12px;border-radius:8px;overflow:auto;font-size:12px;white-space:pre-wrap;word-break:break-word}
+.foot{padding:16px 56px;color:var(--muted);font-size:11px;border-top:1px solid var(--line)}
+@page{margin:16mm}
+@media print{.cover{min-height:auto;page-break-after:always}.page{page-break-before:always;border-top:none}.finding{break-inside:avoid}.foot{position:fixed;bottom:0}}
+`, "__ACCENT__", accent)
+}
