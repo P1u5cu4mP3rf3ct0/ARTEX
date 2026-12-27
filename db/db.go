@@ -193,9 +193,11 @@ var builtinAgents = []builtinAgent{
 		{"WorkerName", "worker 自我标识(可选)", "worker-1", "runtime"},
 	}, false, nil},
 	// Auto:内置「平台操作」agent。不参与渗透编排循环,经对话页驱动,用工具操作平台。
-	{"auto", "Auto", "assistant", "平台操作助手：用工具管理任务(建/看/暂停/给提示)与资产，并可创建/修改 skill、自定义工具、MCP。", nil, false, nil},
-	// 渗透测试:内置「独立渗透」agent。经对话页驱动,一人从侦察到收尾走完整条渗透链,自己规划自己执行自己验证。默认开启交互式 shell。
-	{"pentest", "渗透测试", "assistant", "独立渗透 agent：一人从侦察→找攻击面→深入利用→验证→收尾走完整条链，自己规划、自己执行、自己对抗式验证。", nil, true, intp(0)},
+	{"auto", "Auto", "assistant", "Platform operations assistant: manages tasks (create/view/pause/hint) and assets with tools, and can create/modify skills, custom tools, and MCP servers.", nil, false, nil},
+	// Penetration Testing: built-in "standalone pentest" agent. Driven from the chat
+	// page, it runs the whole pentest chain alone — recon to wrap-up — planning,
+	// executing and verifying by itself. Interactive shell on by default.
+	{"pentest", "Penetration Testing", "assistant", "Standalone pentest agent: runs the full chain alone — recon → find attack surface → deep exploitation → verification → wrap-up — planning, executing, and adversarially verifying on its own.", nil, true, intp(0)},
 }
 
 // seedBuiltins inserts the fixed built-in agents and their variable catalog (idempotent).
@@ -266,6 +268,9 @@ ON CONFLICT (name) DO NOTHING`,
 	}
 	if err := d.seedDefaultInterceptRulesV4(); err != nil {
 		return fmt.Errorf("seed intercept rules v4: %w", err)
+	}
+	if err := d.migrateAgentNamesEnV1(); err != nil {
+		return fmt.Errorf("migrate agent names (en) v1: %w", err)
 	}
 	if err := d.seedDefaultAssetInterceptRules(); err != nil {
 		return fmt.Errorf("seed asset intercept rules: %w", err)
@@ -609,6 +614,33 @@ WHERE NOT EXISTS (SELECT 1 FROM intercept_rules WHERE name = $1)`,
 // seed English names above, so the WHERE clause matches nothing and this is a
 // no-op there. Only rows whose name still equals the original built-in Chinese
 // name are touched, so rules the user edited or created are left untouched.
+// migrateAgentNamesEnV1 translates the built-in conversation agents' names and
+// descriptions from Chinese to English on databases seeded before the i18n pass.
+// Only rows that still hold the exact old Chinese name are updated, so a user's
+// own rename is never clobbered. auto/pentest are handled by seedBuiltins'
+// ON CONFLICT DO UPDATE; this covers reporter and retester, which are seeded
+// create-if-absent and would otherwise keep their Chinese labels forever.
+func (d *DB) migrateAgentNamesEnV1() error {
+	if v, _, _ := d.GetSetting("agent_names_en_v1"); v == "done" {
+		return nil
+	}
+	type agentRename struct{ key, oldName, newName, newDesc string }
+	renames := []agentRename{
+		{"reporter", "报告撰写", "Report Writing",
+			"Detailed vulnerability report writing: triggered automatically when a finding is confirmed; pulls the evidence and execution trace, writes a Markdown report, and saves it back."},
+		{"retester", "漏洞复测", "Vulnerability Retest",
+			"Started manually from a finding's detail; reads the original evidence and saves an independent retest conclusion."},
+	}
+	for _, r := range renames {
+		if _, err := d.Exec(
+			`UPDATE agents SET name=$1, description=$2 WHERE key=$3 AND name=$4`,
+			r.newName, r.newDesc, r.key, r.oldName); err != nil {
+			return err
+		}
+	}
+	return d.SetSetting("agent_names_en_v1", "done")
+}
+
 func (d *DB) seedDefaultInterceptRulesV4() error {
 	if v, _, _ := d.GetSetting("intercept_default_rules_v4"); v == "done" {
 		return nil
