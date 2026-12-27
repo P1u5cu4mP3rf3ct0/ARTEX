@@ -1,0 +1,39 @@
+# syntax=docker/dockerfile:1
+#
+# Dockerfile de DESARROLLO: compila ARTEX (frontend + binario) DESDE EL CÓDIGO
+# FUENTE de este repo. A diferencia del Dockerfile de producción —que mete un
+# binario ya compilado por la CI—, este construye tu rama tal cual, así que
+# `docker compose -f docker-compose.dev.yml up --build` prueba TU código.
+#
+# No necesitas Go ni Node en la máquina: todo se compila dentro de las etapas.
+
+# --- 1) Frontend estático (Next export) -------------------------------------
+FROM node:20-bookworm AS web
+WORKDIR /src/web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+COPY web/ ./
+RUN npm run build:static           # genera /src/web/out
+
+# --- 2) Binario Go con la web embebida --------------------------------------
+FROM golang:1.27-bookworm AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+# La web exportada va al punto que embebe el binario con el tag `embedui`.
+COPY --from=web /src/web/out ./server/webui/dist
+RUN CGO_ENABLED=0 go build -tags embedui -o /out/artex ./cmd/artex
+
+# --- 3) Imagen de ejecución -------------------------------------------------
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates curl git jq ripgrep dnsutils nmap \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY --from=build /out/artex /app/artex
+COPY skills/ /app/skills/
+VOLUME ["/app/data"]
+EXPOSE 8787 8788
+ENTRYPOINT ["/app/artex"]
+CMD ["-addr", ":8787", "-proxy", ":8788"]
