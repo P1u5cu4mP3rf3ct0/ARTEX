@@ -101,7 +101,7 @@ func (s *Server) purpleCoverage(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	cov := PurpleCoverage{TotalFindings: len(findings), ByStatus: map[string]int{}}
+	cov := PurpleCoverage{TotalFindings: len(findings), ByStatus: map[string]int{}, Techniques: []TechniqueCoverage{}}
 	type tc struct{ findings, detected int }
 	techs := map[string]*tc{}
 	for _, f := range findings {

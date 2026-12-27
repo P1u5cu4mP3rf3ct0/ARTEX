@@ -54,6 +54,7 @@ export default function PurpleTeamPage() {
 
   const total = cov?.total_findings ?? 0;
   const byStatus = cov?.by_status ?? {};
+  const techniques = cov?.techniques ?? [];
   const seen = (byStatus.detected ?? 0) + (byStatus.logged ?? 0);
 
   return (
@@ -98,7 +99,7 @@ export default function PurpleTeamPage() {
         <CardContent>
           {loading ? (
             <p className="text-sm text-muted-foreground">Loading…</p>
-          ) : !cov || cov.techniques.length === 0 ? (
+          ) : techniques.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               No ATT&CK-tagged findings yet. Tag findings with technique ids (e.g. T1190) to see coverage here.
             </p>
@@ -113,7 +114,7 @@ export default function PurpleTeamPage() {
                 </tr>
               </thead>
               <tbody>
-                {cov.techniques.map((t) => {
+                {techniques.map((t) => {
                   const coverage = pct(t.detected, t.findings);
                   return (
                     <tr key={t.technique} className="border-b last:border-0">
