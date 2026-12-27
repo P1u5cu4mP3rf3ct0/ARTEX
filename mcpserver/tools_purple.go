@@ -109,3 +109,36 @@ func checkDetectionTool(d *db.DB) Tool {
 		},
 	}
 }
+
+// --- suggest_sigma ----------------------------------------------------------
+
+// suggestSigmaTool returns a starting Sigma detection rule for a finding, so the
+// loop can hand the blue team a rule to catch what it missed.
+func suggestSigmaTool(d *db.DB) Tool {
+	return Tool{
+		Name:        "suggest_sigma",
+		Description: "Genera una regla Sigma inicial (YAML) para un finding, basada en su host objetivo y sus técnicas ATT&CK. Es un andamiaje: el analista afina la selección con el indicador real.",
+		InputSchema: objSchema(map[string]any{
+			"finding_id": map[string]any{"type": "integer"},
+		}, "finding_id"),
+		Handler: func(ctx context.Context, raw json.RawMessage) (string, error) {
+			var in struct {
+				FindingID int64 `json:"finding_id"`
+			}
+			if err := decodeArgs(raw, &in); err != nil {
+				return "", err
+			}
+			if in.FindingID == 0 {
+				return "", fmt.Errorf("falta 'finding_id'")
+			}
+			f, err := d.GetFinding(in.FindingID)
+			if err != nil {
+				return "", err
+			}
+			if f == nil {
+				return "", fmt.Errorf("finding %d no encontrado", in.FindingID)
+			}
+			return jsonOut(map[string]any{"finding_id": in.FindingID, "sigma": purple.SuggestSigma(d, f)})
+		},
+	}
+}

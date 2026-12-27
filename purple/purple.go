@@ -15,6 +15,7 @@ import (
 	"github.com/Autumn-27/artex/db"
 	"github.com/Autumn-27/artex/secret"
 	"github.com/Autumn-27/artex/siem"
+	"github.com/Autumn-27/artex/sigma"
 )
 
 // SettingSIEMConfig is the settings key the SIEM config JSON is stored under.
@@ -176,4 +177,19 @@ func RecordDetection(pg *db.DB, fd db.FindingDetection) (int64, error) {
 		}
 	}
 	return pg.AddFindingDetection(fd)
+}
+
+// SuggestSigma builds a starting Sigma detection rule for a finding, keyed on its
+// target host and tagged with its ATT&CK techniques. The "close the loop" step
+// after a missed detection.
+func SuggestSigma(pg *db.DB, f *db.DBFinding) string {
+	return sigma.Generate(sigma.Input{
+		FindingID:  f.ID,
+		Title:      f.Name,
+		Summary:    f.Summary,
+		Host:       FindingHost(pg, f),
+		VulnClass:  f.VulnClass,
+		Severity:   f.Severity,
+		Techniques: f.ATTACK,
+	})
 }

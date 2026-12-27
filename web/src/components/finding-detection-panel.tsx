@@ -2,9 +2,10 @@
 
 import * as React from "react";
 
-import { RadarIcon, SearchCheckIcon } from "lucide-react";
+import { FileCode2Icon, RadarIcon, SearchCheckIcon } from "lucide-react";
 import { toast } from "sonner";
 
+import { CopyButton } from "@/components/copy-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -41,6 +42,8 @@ export function FindingDetectionPanel({
   const [checking, setChecking] = React.useState(false);
   const [manual, setManual] = React.useState<FindingDetection["status"]>("detected");
   const [saving, setSaving] = React.useState(false);
+  const [sigma, setSigma] = React.useState("");
+  const [sigmaLoading, setSigmaLoading] = React.useState(false);
 
   const reload = React.useCallback(async () => {
     try {
@@ -75,6 +78,18 @@ export function FindingDetectionPanel({
     }
   };
 
+  const suggestSigma = async () => {
+    setSigmaLoading(true);
+    try {
+      const r = await api.suggestFindingSigma(findingId);
+      setSigma(r.sigma);
+    } catch (e) {
+      toast.error(`Could not generate Sigma: ${String(e)}`);
+    } finally {
+      setSigmaLoading(false);
+    }
+  };
+
   const latest = rows[0];
 
   return (
@@ -87,12 +102,18 @@ export function FindingDetectionPanel({
             <Badge variant={STATUS_META[latest.status].variant}>{STATUS_META[latest.status].label}</Badge>
           )}
         </CardTitle>
-        {!readOnly && (
-          <Button size="sm" variant="outline" onClick={runCheck} disabled={checking}>
-            <SearchCheckIcon className="size-4" />
-            {checking ? "Checking…" : "Check SIEM"}
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="ghost" onClick={suggestSigma} disabled={sigmaLoading}>
+            <FileCode2Icon className="size-4" />
+            {sigmaLoading ? "…" : "Suggest Sigma"}
           </Button>
-        )}
+          {!readOnly && (
+            <Button size="sm" variant="outline" onClick={runCheck} disabled={checking}>
+              <SearchCheckIcon className="size-4" />
+              {checking ? "Checking…" : "Check SIEM"}
+            </Button>
+          )}
+        </div>
       </CardHeader>
       <CardContent className="space-y-3">
         <p className="text-xs text-muted-foreground">
@@ -121,6 +142,15 @@ export function FindingDetectionPanel({
               </li>
             ))}
           </ul>
+        )}
+        {sigma && (
+          <div className="space-y-1 border-t pt-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-muted-foreground">Suggested Sigma rule (starting point — tune the selection)</span>
+              <CopyButton text={sigma} successMessage="Sigma rule copied" />
+            </div>
+            <pre className="max-h-[40vh] overflow-auto rounded-md bg-muted px-3 py-2 font-mono text-xs whitespace-pre-wrap">{sigma}</pre>
+          </div>
         )}
         {!readOnly && (
           <div className="flex items-center gap-2 border-t pt-3">

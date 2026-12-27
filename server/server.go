@@ -787,6 +787,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/exploration/findings/{id}/detection", s.recordFindingDetection)
 	mux.HandleFunc("GET /api/purple/coverage", s.purpleCoverage)
 	mux.HandleFunc("GET /api/exploration/findings/{id}/detections", s.listFindingDetections)
+	mux.HandleFunc("GET /api/exploration/findings/{id}/sigma", s.suggestFindingSigma)
 	mux.HandleFunc("POST /api/exploration/findings/{id}/detection/check", s.checkFindingDetection)
 	mux.HandleFunc("GET /api/purple/siem", s.getSIEMConfig)
 	mux.HandleFunc("PUT /api/purple/siem", s.putSIEMConfig)

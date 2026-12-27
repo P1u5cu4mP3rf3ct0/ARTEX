@@ -161,6 +161,24 @@ func (s *Server) putSIEMConfig(w http.ResponseWriter, r *http.Request) {
 
 // checkFindingDetection queries the configured SIEM for the activity behind a
 // finding and records the result. POST /api/exploration/findings/{id}/detection/check
+func (s *Server) suggestFindingSigma(w http.ResponseWriter, r *http.Request) {
+	id := int64(atoiDefault(r.PathValue("id"), 0))
+	if id <= 0 {
+		writeErr(w, 400, "bad finding id")
+		return
+	}
+	f, err := s.m.pg.GetFinding(id)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if f == nil {
+		writeErr(w, 404, "finding not found")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"sigma": purple.SuggestSigma(s.m.pg, f)})
+}
+
 func (s *Server) listFindingDetections(w http.ResponseWriter, r *http.Request) {
 	id := int64(atoiDefault(r.PathValue("id"), 0))
 	if id <= 0 {

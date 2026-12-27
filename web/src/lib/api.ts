@@ -687,6 +687,7 @@ export const api = {
     post<{ id: number }>(`/exploration/findings/${id}/detection`, body),
   checkFindingDetection: (id: number) =>
     post<{ id: number; status: string; note?: string }>(`/exploration/findings/${id}/detection/check`),
+  suggestFindingSigma: (id: number) => get<{ sigma: string }>(`/exploration/findings/${id}/sigma`),
   purpleCoverage: (taskId?: string) =>
     get<PurpleCoverage>(`/purple/coverage${taskId ? `?task=${encodeURIComponent(taskId)}` : ""}`),
   getSIEMConfig: () => get<SIEMConfig>("/purple/siem"),

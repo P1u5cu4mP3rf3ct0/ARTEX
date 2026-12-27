@@ -164,3 +164,28 @@ func newTestPG(t *testing.T) *db.DB {
 	t.Cleanup(func() { pg.Close() })
 	return pg
 }
+
+func TestSuggestFindingSigmaEndpoint(t *testing.T) {
+	pg := newTestPG(t)
+	s := &Server{m: &Manager{pg: pg}}
+	fid := seedFindingWithHost(t, pg, "sigma.example")
+
+	req := httptest.NewRequest("GET", "/api/exploration/findings/0/sigma", nil)
+	req.SetPathValue("id", fmt.Sprint(fid))
+	rec := httptest.NewRecorder()
+	s.suggestFindingSigma(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("sigma: %d %s", rec.Code, rec.Body.String())
+	}
+	var out struct {
+		Sigma string `json:"sigma"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"title:", "sigma.example", "attack.t1190", "logsource:"} {
+		if !strings.Contains(out.Sigma, want) {
+			t.Errorf("generated rule missing %q:\n%s", want, out.Sigma)
+		}
+	}
+}
