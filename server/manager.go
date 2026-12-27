@@ -901,6 +901,7 @@ func (m *Manager) CreateTaskWithOptions(description, goal string, opts pgdb.Task
 		return nil, err
 	}
 	t := taskFromPG(pt, m.pg.Exploration(pt.ExplorationID), m.interceptor)
+	t.Guard.SetStore(m.pg, "task:"+t.ID) // persist this task's audit chain (survives restart)
 	m.mu.Lock()
 	m.tasks[t.ID] = t
 	m.active = t.ID
@@ -1100,6 +1101,7 @@ func (m *Manager) LoadExisting() []*Task {
 			continue
 		}
 		t := taskFromPG(pt, m.pg.Exploration(pt.ExplorationID), m.interceptor)
+		t.Guard.SetStore(m.pg, "task:"+t.ID) // persist this task's audit chain (survives restart)
 		m.tasks[id] = t
 		loaded = append(loaded, t)
 	}

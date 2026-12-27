@@ -9,32 +9,21 @@ package guard
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"fmt"
+	"log"
 	"regexp"
 	"sync"
 	"time"
 
+	"github.com/Autumn-27/artex/audit"
 	"github.com/Autumn-27/artex/intercept"
 	"github.com/Autumn-27/norma/hook"
 )
 
-// AuditEntry records one gated tool call. Las entradas forman una cadena de
-// hashes a prueba de manipulación: Hash cubre los campos de la entrada MÁS el
-// Hash de la entrada anterior (PrevHash), de modo que alterar, borrar, insertar
-// o reordenar cualquier fila retenida rompe la cadena (ver VerifyAudit).
-type AuditEntry struct {
-	Seq      int64  `json:"seq"`
-	TS       int64  `json:"ts"`
-	Tool     string `json:"tool"`
-	Action   string `json:"action"` // allow|block
-	Reason   string `json:"reason,omitempty"`
-	Command  string `json:"command,omitempty"`
-	PrevHash string `json:"prev_hash,omitempty"`
-	Hash     string `json:"hash"`
-}
+// AuditEntry is the tamper-evident audit record; it lives in package audit so the
+// db layer can persist it without an import cycle. Kept as an alias here so the
+// rest of the guard (and the API handler) are unchanged.
+type AuditEntry = audit.Entry
 
 // Guard enforces the side-effect policy via agent-core hooks.
 type Guard struct {
@@ -45,6 +34,8 @@ type Guard struct {
 	interceptor *intercept.Interceptor // optional; nil disables user-configured rules
 	seq         int64                  // contador monótono de entradas de auditoría
 	lastHash    string                 // hash de la última entrada (cabeza de la cadena)
+	store       audit.Store            // optional durable sink; nil = in-memory only
+	scope       string                 // chain identity in the store (e.g. "task:42")
 }
 
 // New creates a Guard without user-configured intercept rules (used for pentest
@@ -194,30 +185,20 @@ func (g *Guard) record(tool, action, reason, cmd string) {
 	defer g.mu.Unlock()
 	g.seq++
 	e := AuditEntry{Seq: g.seq, TS: time.Now().Unix(), Tool: tool, Action: action, Reason: reason, Command: cmd, PrevHash: g.lastHash}
-	e.Hash = hashAuditEntry(e)
+	e.Hash = audit.Hash(e)
 	g.lastHash = e.Hash
 	g.audit = append(g.audit, e)
 	if len(g.audit) > 2000 {
 		g.audit = g.audit[len(g.audit)-2000:]
 	}
-}
-
-// hashAuditEntry calcula el SHA-256 (hex) de una entrada sobre sus campos y el
-// PrevHash, con un orden de serialización determinista. El campo Hash no entra en
-// el cálculo (es el resultado).
-func hashAuditEntry(e AuditEntry) string {
-	payload := struct {
-		Seq      int64  `json:"seq"`
-		TS       int64  `json:"ts"`
-		Tool     string `json:"tool"`
-		Action   string `json:"action"`
-		Reason   string `json:"reason"`
-		Command  string `json:"command"`
-		PrevHash string `json:"prev_hash"`
-	}{e.Seq, e.TS, e.Tool, e.Action, e.Reason, e.Command, e.PrevHash}
-	b, _ := json.Marshal(payload)
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
+	if g.store != nil {
+		// Persist within the lock so the on-disk seq order matches the chain, and
+		// before the tool runs so the attempt is durable. A store error must never
+		// block execution — log and carry on; the in-memory chain still stands.
+		if err := g.store.AppendAudit(g.scope, e); err != nil {
+			log.Printf("[guard] failed to persist audit entry %s#%d: %v", g.scope, e.Seq, err)
+		}
+	}
 }
 
 // VerifyAudit recomputa la cadena sobre las entradas retenidas y reporta la
@@ -228,15 +209,7 @@ func hashAuditEntry(e AuditEntry) string {
 func (g *Guard) VerifyAudit() error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	for i, e := range g.audit {
-		if hashAuditEntry(e) != e.Hash {
-			return fmt.Errorf("auditoría alterada: el hash no coincide en seq %d", e.Seq)
-		}
-		if i > 0 && e.PrevHash != g.audit[i-1].Hash {
-			return fmt.Errorf("auditoría alterada: cadena rota entre seq %d y seq %d", g.audit[i-1].Seq, e.Seq)
-		}
-	}
-	return nil
+	return audit.VerifyChain(g.audit)
 }
 
 // AuditChainHead devuelve el número de secuencia y el hash de la última entrada
@@ -254,4 +227,30 @@ func (g *Guard) Audit() []AuditEntry {
 	out := make([]AuditEntry, len(g.audit))
 	copy(out, g.audit)
 	return out
+}
+
+// SetStore attaches a durable audit sink under scope and continues the persisted
+// chain: the next entry's seq and PrevHash follow the last row already stored, so
+// a restart does not fork or restart the chain. Best-effort — a load error starts
+// a fresh in-memory chain rather than blocking. Call once, before first use.
+func (g *Guard) SetStore(store audit.Store, scope string) {
+	if store == nil || scope == "" {
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.store, g.scope = store, scope
+	if seq, lastHash, err := store.AuditTail(scope); err != nil {
+		log.Printf("[guard] failed to load audit tail for %s: %v", scope, err)
+	} else {
+		g.seq, g.lastHash = seq, lastHash
+	}
+}
+
+// AuditScope returns the chain identity in the store, or "" when audit is
+// in-memory only.
+func (g *Guard) AuditScope() string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.scope
 }

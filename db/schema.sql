@@ -1384,3 +1384,22 @@ CREATE INDEX IF NOT EXISTS idx_notification_deliveries_batch
     ON notification_deliveries(batch_id) WHERE batch_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_notification_deliveries_channel
     ON notification_deliveries(channel_id, id DESC);
+
+-- §R 篡改可检的操作审计。每个 Guard(按 scope,如 task:<id>)维护一条哈希链:
+-- hash 覆盖本行字段 + 上一行 hash(prev_hash),任何改写/删除/插入/重排都会断链。
+-- 进程内也留一份近况,这里是落盘的完整链,重启后继续同一条链(见 guard.SetStore)。
+CREATE TABLE IF NOT EXISTS audit_log (
+    id         BIGSERIAL PRIMARY KEY,
+    scope      TEXT   NOT NULL,
+    seq        BIGINT NOT NULL,
+    ts         BIGINT NOT NULL,
+    tool       TEXT   NOT NULL DEFAULT '',
+    action     TEXT   NOT NULL DEFAULT '',
+    reason     TEXT   NOT NULL DEFAULT '',
+    command    TEXT   NOT NULL DEFAULT '',
+    prev_hash  TEXT   NOT NULL DEFAULT '',
+    hash       TEXT   NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (scope, seq)
+);
+CREATE INDEX IF NOT EXISTS idx_audit_log_scope ON audit_log(scope, seq);

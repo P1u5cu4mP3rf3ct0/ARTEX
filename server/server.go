@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/Autumn-27/artex/agent"
+	"github.com/Autumn-27/artex/audit"
 	"github.com/Autumn-27/artex/db"
 	"github.com/Autumn-27/artex/intercept"
 	"github.com/Autumn-27/artex/llmpool"
@@ -3909,7 +3910,25 @@ func (s *Server) getAudit(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, []any{})
 		return
 	}
-	writeJSON(w, 200, map[string]any{"entries": t.Guard.Audit(), "attributions": t.Guard.Attributions()})
+	// Prefer the persisted chain so the audit survives a restart and shows the full
+	// history, not just this process's in-memory tail. Fall back to memory when the
+	// task has no store (or the read fails). Verify the chain we return.
+	entries := t.Guard.Audit()
+	verifyErr := t.Guard.VerifyAudit()
+	if scope := t.Guard.AuditScope(); scope != "" {
+		if rows, err := s.m.pg.ListAudit(scope, 0); err != nil {
+			log.Printf("[audit] read %s: %v", scope, err)
+		} else {
+			entries = rows
+			verifyErr = audit.VerifyChain(rows)
+		}
+	}
+	verified := verifyErr == nil
+	resp := map[string]any{"entries": entries, "attributions": t.Guard.Attributions(), "verified": verified}
+	if !verified {
+		resp["verify_error"] = verifyErr.Error()
+	}
+	writeJSON(w, 200, resp)
 }
 
 // gc is a no-op stub (GC not yet implemented in the new asset store).
