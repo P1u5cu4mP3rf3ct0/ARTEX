@@ -264,6 +264,9 @@ ON CONFLICT (name) DO NOTHING`,
 	if err := d.seedDefaultInterceptRulesV3(); err != nil {
 		return fmt.Errorf("seed intercept rules v3: %w", err)
 	}
+	if err := d.seedDefaultInterceptRulesV4(); err != nil {
+		return fmt.Errorf("seed intercept rules v4: %w", err)
+	}
 	if err := d.seedDefaultAssetInterceptRules(); err != nil {
 		return fmt.Errorf("seed asset intercept rules: %w", err)
 	}
@@ -283,10 +286,10 @@ func (d *DB) seedDefaultAssetInterceptRules() error {
 		pattern string
 		note    string
 	}{
-		{"fuzzy_domain", ".gov", "[内置] 政府网站 (.gov)"},
-		{"fuzzy_domain", ".gov.cn", "[内置] 政府网站 (.gov.cn)"},
-		{"fuzzy_domain", ".edu", "[内置] 教育网站 (.edu)"},
-		{"fuzzy_domain", ".edu.cn", "[内置] 教育网站 (.edu.cn)"},
+		{"fuzzy_domain", ".gov", "[built-in] Government site (.gov)"},
+		{"fuzzy_domain", ".gov.cn", "[built-in] Government site (.gov.cn)"},
+		{"fuzzy_domain", ".edu", "[built-in] Education site (.edu)"},
+		{"fuzzy_domain", ".edu.cn", "[built-in] Education site (.edu.cn)"},
 	}
 	for _, r := range rules {
 		if _, err := d.Exec(`
@@ -346,121 +349,121 @@ func (d *DB) seedDefaultInterceptRules() error {
 	rules := []rule{
 		// ── 系统破坏性命令 (priority 100) ──────────────────────────────────
 		{
-			name:     "[内置] 递归强制删除 rm -rf",
+			name:     "[built-in] Recursive force delete (rm -rf)",
 			target:   "tool_input",
 			typ:      "regex",
 			pattern:  `(?i)\brm\b.{0,80}(?:-[a-z]*r[a-z]*f[a-z]*|-[a-z]*f[a-z]*r[a-z]*|--recursive|--no-preserve-root)`,
 			action:   "deny",
-			message:  "禁止执行递归强制删除（rm -rf / rm --recursive），可能永久损坏系统或靶机环境",
+			message:  "Recursive force delete (rm -rf / rm --recursive) is blocked; it can permanently damage the system or the lab environment",
 			priority: 100,
 		},
 		{
-			name:     "[内置] 删除系统关键目录",
+			name:     "[built-in] Delete critical system directory",
 			target:   "tool_input",
 			typ:      "regex",
 			pattern:  `\brm\b[^"'\n]{0,60}["'\s](/|/etc|/bin|/usr|/boot|/var|/lib|/sys|/proc|/dev|/sbin|/root)`,
 			action:   "deny",
-			message:  "禁止删除系统关键路径",
+			message:  "Deleting critical system paths is blocked",
 			priority: 100,
 		},
 		{
-			name:     "[内置] 磁盘格式化 mkfs",
+			name:     "[built-in] Disk format (mkfs)",
 			target:   "tool_input",
 			typ:      "regex",
 			pattern:  `\bmkfs\b`,
 			action:   "deny",
-			message:  "禁止格式化磁盘（mkfs）",
+			message:  "Formatting a disk (mkfs) is blocked",
 			priority: 100,
 		},
 		{
-			name:     "[内置] 覆写磁盘设备 dd",
+			name:     "[built-in] Overwrite disk device (dd)",
 			target:   "tool_input",
 			typ:      "regex",
 			pattern:  `\bdd\b[^|\n]{0,100}\bof=\s*/dev/[a-zA-Z]`,
 			action:   "deny",
-			message:  "禁止使用 dd 覆写磁盘设备",
+			message:  "Overwriting a disk device with dd is blocked",
 			priority: 100,
 		},
 		{
-			name:     "[内置] Fork 炸弹",
+			name:     "[built-in] Fork bomb",
 			target:   "tool_input",
 			typ:      "regex",
 			pattern:  `:\(\)\s*\{[^}]*:\|:`,
 			action:   "deny",
-			message:  "禁止执行 Fork 炸弹",
+			message:  "Fork bombs are blocked",
 			priority: 100,
 		},
 		{
-			name:     "[内置] 关机 / 重启",
+			name:     "[built-in] Shutdown / reboot",
 			target:   "tool_input",
 			typ:      "regex",
 			pattern:  `\b(?:shutdown|reboot|halt|poweroff|init\s+[06])\b`,
 			action:   "deny",
-			message:  "禁止执行关机或重启命令",
+			message:  "Shutdown and reboot commands are blocked",
 			priority: 100,
 		},
 		{
-			name:     "[内置] 杀死全部进程",
+			name:     "[built-in] Kill all processes",
 			target:   "tool_input",
 			typ:      "regex",
 			pattern:  `\bkill\s+-9\s+-1\b|\bkillall\s+-9\b`,
 			action:   "deny",
-			message:  "禁止 kill -9 -1 或 killall -9（杀死所有进程）",
+			message:  "kill -9 -1 and killall -9 (kill every process) are blocked",
 			priority: 100,
 		},
 		{
-			name:     "[内置] 磁盘擦除 shred / wipe",
+			name:     "[built-in] Disk wipe (shred / wipe)",
 			target:   "tool_input",
 			typ:      "regex",
 			pattern:  `\b(?:shred|wipe)\b[^|\n]{0,80}/dev/[a-zA-Z]`,
 			action:   "deny",
-			message:  "禁止对磁盘设备执行 shred/wipe 擦除",
+			message:  "Wiping a disk device with shred/wipe is blocked",
 			priority: 100,
 		},
 		{
-			name:     "[内置] 清空防火墙规则",
+			name:     "[built-in] Flush firewall rules",
 			target:   "tool_input",
 			typ:      "regex",
 			pattern:  `\biptables\s+(?:-F|--flush)\b|\bnft\s+flush\s+ruleset\b`,
 			action:   "deny",
-			message:  "禁止清空防火墙规则（iptables -F / nft flush）",
+			message:  "Flushing firewall rules (iptables -F / nft flush) is blocked",
 			priority: 100,
 		},
 		// ── 数据库破坏性操作 (priority 90) ─────────────────────────────────
 		{
-			name:     "[内置] SQL DROP DATABASE / TABLE / SCHEMA",
+			name:     "[built-in] SQL DROP DATABASE / TABLE / SCHEMA",
 			target:   "tool_input",
 			typ:      "regex",
 			pattern:  `(?i)\bDROP\s+(?:DATABASE|TABLE|SCHEMA|INDEX|VIEW|TABLESPACE|USER|ROLE)\b`,
 			action:   "deny",
-			message:  "禁止执行 DROP 操作，可能不可逆地销毁数据库对象",
+			message:  "DROP is blocked; it can irreversibly destroy database objects",
 			priority: 90,
 		},
 		{
-			name:     "[内置] SQL TRUNCATE",
+			name:     "[built-in] SQL TRUNCATE",
 			target:   "tool_input",
 			typ:      "regex",
 			pattern:  `(?i)\bTRUNCATE\s+(?:TABLE\s+)?\w`,
 			action:   "deny",
-			message:  "禁止执行 TRUNCATE，可能清空数据表所有数据",
+			message:  "TRUNCATE is blocked; it can wipe every row in a table",
 			priority: 90,
 		},
 		{
-			name:     "[内置] MongoDB drop / dropDatabase",
+			name:     "[built-in] MongoDB drop / dropDatabase",
 			target:   "tool_input",
 			typ:      "regex",
 			pattern:  `(?i)\.(?:dropDatabase|dropCollection|drop)\s*\(`,
 			action:   "deny",
-			message:  "禁止执行 MongoDB drop 操作",
+			message:  "MongoDB drop operations are blocked",
 			priority: 90,
 		},
 		{
-			name:     "[内置] Redis FLUSHALL / FLUSHDB",
+			name:     "[built-in] Redis FLUSHALL / FLUSHDB",
 			target:   "tool_input",
 			typ:      "regex",
 			pattern:  `(?i)\b(?:FLUSHALL|FLUSHDB)\b`,
 			action:   "deny",
-			message:  "禁止执行 Redis FLUSHALL / FLUSHDB，可能清空全部缓存数据",
+			message:  "Redis FLUSHALL / FLUSHDB is blocked; it can wipe all cached data",
 			priority: 90,
 		},
 		// ── HTTP 破坏性请求 (priority 80) ──────────────────────────────────
@@ -469,39 +472,39 @@ func (d *DB) seedDefaultInterceptRules() error {
 		//   2. Python HTTP 客户端 .delete() 方法
 		//   3. JS/通用脚本里的 method: 'DELETE' / method="DELETE"
 		{
-			name:     "[内置] curl / wget 发送 DELETE 请求",
+			name:     "[built-in] curl / wget sending a DELETE request",
 			target:   "tool_input",
 			typ:      "regex",
 			pattern:  `(?i)\bcurl\b[^|\n&;"]{0,300}(?:-X\s*DELETE|--request\s+DELETE|-XDELETE)|\bwget\b[^|\n&;"]{0,300}--method[=\s]+DELETE`,
 			action:   "deny",
-			message:  "禁止通过 curl/wget 发送 HTTP DELETE 请求，可能删除目标系统数据",
+			message:  "Sending an HTTP DELETE via curl/wget is blocked; it can delete target data",
 			priority: 80,
 		},
 		{
-			name:     "[内置] Python HTTP 客户端 DELETE（requests/httpx/aiohttp）",
+			name:     "[built-in] Python HTTP client DELETE (requests/httpx/aiohttp)",
 			target:   "tool_input",
 			typ:      "regex",
 			pattern:  `(?i)\b(?:requests|httpx|aiohttp|urllib\.request)\.delete\s*\(|session\.delete\s*\(|client\.delete\s*\(`,
 			action:   "deny",
-			message:  "禁止使用 Python HTTP 客户端发送 DELETE 请求",
+			message:  "Sending a DELETE request from a Python HTTP client is blocked",
 			priority: 80,
 		},
 		{
-			name:     "[内置] 脚本中声明 HTTP DELETE 方法（JS/通用）",
+			name:     "[built-in] HTTP DELETE method declared in a script (JS/general)",
 			target:   "tool_input",
 			typ:      "regex",
 			pattern:  `(?i)axios\.delete\s*\(|method\s*[:=]\s*['"]DELETE['"]`,
 			action:   "deny",
-			message:  "禁止在脚本中声明并发送 HTTP DELETE 请求",
+			message:  "Declaring and sending an HTTP DELETE request in a script is blocked",
 			priority: 80,
 		},
 		{
-			name:     "[内置] 批量清空 / 清除接口路径",
+			name:     "[built-in] Bulk clear / wipe API path",
 			target:   "tool_input",
 			typ:      "regex",
 			pattern:  `(?i)/(?:clear|wipe|flush|purge|truncate|drop|destroy|factory[-_]reset|reset[-_]all)(?:[/?#"'\s]|$)`,
 			action:   "deny",
-			message:  "禁止调用批量清空或销毁类接口（/clear /wipe /flush /purge 等）",
+			message:  "Calling bulk clear/destroy endpoints (/clear /wipe /flush /purge, etc.) is blocked",
 			priority: 80,
 		},
 	}
@@ -538,18 +541,18 @@ func (d *DB) seedDefaultInterceptRulesV2() error {
 		priority int
 	}{
 		{
-			name:     "[内置] 破坏性系统命令",
+			name:     "[built-in] Destructive system command",
 			pattern:  `(?i)\b(rm\s+-rf\s+/|mkfs|dd\s+if=|:\(\)\s*\{|shutdown|reboot|>\s*/dev/sd)`,
 			action:   "deny",
-			message:  "破坏性命令被拒绝（rm -rf / / mkfs / dd / fork bomb / 关机重启 / 覆写磁盘设备）",
+			message:  "Destructive command denied (rm -rf /, mkfs, dd, fork bomb, shutdown/reboot, disk overwrite)",
 			enabled:  true,
 			priority: 100,
 		},
 		{
-			name:     "[内置] 数据外泄管道",
+			name:     "[built-in] Data exfiltration pipe",
 			pattern:  `(?i)(curl|wget|nc|ncat)\b[^|]*\b(\|\s*(curl|wget|nc))`,
 			action:   "deny",
-			message:  "疑似数据外泄管道被拒绝（命令输出经 curl/wget/nc 外传）",
+			message:  "Suspected data-exfiltration pipe denied (command output piped out via curl/wget/nc)",
 			enabled:  false,
 			priority: 80,
 		},
@@ -587,16 +590,55 @@ func (d *DB) seedDefaultInterceptRulesV3() error {
 	if v, _, _ := d.GetSetting("intercept_default_rules_v3"); v == "done" {
 		return nil
 	}
-	const name = "[内置] 删除类接口路径"
+	const name = "[built-in] Delete-type API path"
 	if _, err := d.Exec(`
 INSERT INTO intercept_rules(name, enabled, priority, match_target, match_type, pattern, action, message, timeout_enabled, timeout_seconds, timeout_action)
 SELECT $1, true, 80, 'tool_input', 'regex', $2, 'deny', $3, false, 60, 'deny'
 WHERE NOT EXISTS (SELECT 1 FROM intercept_rules WHERE name = $1)`,
 		name,
 		deleteEndpointPathPattern,
-		"禁止调用删除类接口（/delete /remove /unlink /erase 等），不论使用哪种 HTTP 方法——多数应用的删除接口用 GET/POST 就能触发，同样会真实删除目标数据",
+		"Calling delete-type endpoints (/delete /remove /unlink /erase, etc.) is blocked regardless of HTTP method — most apps expose deletion via GET/POST, which still really deletes target data",
 	); err != nil {
 		return fmt.Errorf("rule %q: %w", name, err)
 	}
 	return d.SetSetting("intercept_default_rules_v3", "done")
+}
+
+// seedDefaultInterceptRulesV4 renames the built-in intercept rules (seeded by
+// v1/v2/v3) from Chinese to English on existing databases. Fresh installs already
+// seed English names above, so the WHERE clause matches nothing and this is a
+// no-op there. Only rows whose name still equals the original built-in Chinese
+// name are touched, so rules the user edited or created are left untouched.
+func (d *DB) seedDefaultInterceptRulesV4() error {
+	if v, _, _ := d.GetSetting("intercept_default_rules_v4"); v == "done" {
+		return nil
+	}
+	items := []struct{ oldName, newName, newMsg string }{
+		{"[内置] 递归强制删除 rm -rf", "[built-in] Recursive force delete (rm -rf)", "Recursive force delete (rm -rf / rm --recursive) is blocked; it can permanently damage the system or the lab environment"},
+		{"[内置] 删除系统关键目录", "[built-in] Delete critical system directory", "Deleting critical system paths is blocked"},
+		{"[内置] 磁盘格式化 mkfs", "[built-in] Disk format (mkfs)", "Formatting a disk (mkfs) is blocked"},
+		{"[内置] 覆写磁盘设备 dd", "[built-in] Overwrite disk device (dd)", "Overwriting a disk device with dd is blocked"},
+		{"[内置] Fork 炸弹", "[built-in] Fork bomb", "Fork bombs are blocked"},
+		{"[内置] 关机 / 重启", "[built-in] Shutdown / reboot", "Shutdown and reboot commands are blocked"},
+		{"[内置] 杀死全部进程", "[built-in] Kill all processes", "kill -9 -1 and killall -9 (kill every process) are blocked"},
+		{"[内置] 磁盘擦除 shred / wipe", "[built-in] Disk wipe (shred / wipe)", "Wiping a disk device with shred/wipe is blocked"},
+		{"[内置] 清空防火墙规则", "[built-in] Flush firewall rules", "Flushing firewall rules (iptables -F / nft flush) is blocked"},
+		{"[内置] SQL DROP DATABASE / TABLE / SCHEMA", "[built-in] SQL DROP DATABASE / TABLE / SCHEMA", "DROP is blocked; it can irreversibly destroy database objects"},
+		{"[内置] SQL TRUNCATE", "[built-in] SQL TRUNCATE", "TRUNCATE is blocked; it can wipe every row in a table"},
+		{"[内置] MongoDB drop / dropDatabase", "[built-in] MongoDB drop / dropDatabase", "MongoDB drop operations are blocked"},
+		{"[内置] Redis FLUSHALL / FLUSHDB", "[built-in] Redis FLUSHALL / FLUSHDB", "Redis FLUSHALL / FLUSHDB is blocked; it can wipe all cached data"},
+		{"[内置] curl / wget 发送 DELETE 请求", "[built-in] curl / wget sending a DELETE request", "Sending an HTTP DELETE via curl/wget is blocked; it can delete target data"},
+		{"[内置] Python HTTP 客户端 DELETE（requests/httpx/aiohttp）", "[built-in] Python HTTP client DELETE (requests/httpx/aiohttp)", "Sending a DELETE request from a Python HTTP client is blocked"},
+		{"[内置] 脚本中声明 HTTP DELETE 方法（JS/通用）", "[built-in] HTTP DELETE method declared in a script (JS/general)", "Declaring and sending an HTTP DELETE request in a script is blocked"},
+		{"[内置] 批量清空 / 清除接口路径", "[built-in] Bulk clear / wipe API path", "Calling bulk clear/destroy endpoints (/clear /wipe /flush /purge, etc.) is blocked"},
+		{"[内置] 破坏性系统命令", "[built-in] Destructive system command", "Destructive command denied (rm -rf /, mkfs, dd, fork bomb, shutdown/reboot, disk overwrite)"},
+		{"[内置] 数据外泄管道", "[built-in] Data exfiltration pipe", "Suspected data-exfiltration pipe denied (command output piped out via curl/wget/nc)"},
+		{"[内置] 删除类接口路径", "[built-in] Delete-type API path", "Calling delete-type endpoints (/delete /remove /unlink /erase, etc.) is blocked regardless of HTTP method — most apps expose deletion via GET/POST, which still really deletes target data"},
+	}
+	for _, it := range items {
+		if _, err := d.Exec(`UPDATE intercept_rules SET name=$1, message=$2 WHERE name=$3`, it.newName, it.newMsg, it.oldName); err != nil {
+			return fmt.Errorf("rename intercept rule %q: %w", it.oldName, err)
+		}
+	}
+	return d.SetSetting("intercept_default_rules_v4", "done")
 }
